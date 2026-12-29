@@ -1,12 +1,13 @@
 ﻿using System;
-using System.Configuration;
+using System.Collections;
 using System.Collections.Generic;
+using System.Configuration;
 using System.Data;
+using System.Data.SqlClient;
 using System.Linq;
 using System.Web;
 using VideoSystemWeb.BLL;
 using VideoSystemWeb.Entity;
-using System.Data.SqlClient;
 namespace VideoSystemWeb.DAL
 {
     public class Anag_Collaboratori_DAL : Base_DAL
@@ -156,7 +157,7 @@ namespace VideoSystemWeb.DAL
                 using (SqlConnection con = new SqlConnection(sqlConstr))
                 {
                     string query = "SELECT * FROM anag_collaboratori";
-                    if (soloAttivi) query+= " WHERE ATTIVO = 1";
+                    if (soloAttivi) query += " WHERE ATTIVO = 1";
                     using (SqlCommand cmd = new SqlCommand(query))
                     {
                         using (SqlDataAdapter sda = new SqlDataAdapter())
@@ -247,7 +248,7 @@ namespace VideoSystemWeb.DAL
 
             //Esito esito = new Esito();
             Anag_Utenti utente = ((Anag_Utenti)HttpContext.Current.Session[SessionManager.UTENTE]);
-            
+
             try
             {
                 using (SqlConnection con = new SqlConnection(sqlConstr))
@@ -357,14 +358,14 @@ namespace VideoSystemWeb.DAL
                 esito.Codice = Esito.ESITO_KO_ERRORE_SCRITTURA_TABELLA;
                 esito.Descrizione = "Anag_Collaboratori_DAL.cs - CreaCollaboratore " + Environment.NewLine + ex.Message + Environment.NewLine + ex.StackTrace;
             }
-            
+
 
             return 0;
         }
 
         public Esito AggiornaCollaboratore(Anag_Collaboratori collaboratore)
         {
-            Anag_Utenti utente = ((Anag_Utenti) HttpContext.Current.Session[SessionManager.UTENTE]);
+            Anag_Utenti utente = ((Anag_Utenti)HttpContext.Current.Session[SessionManager.UTENTE]);
             Esito esito = new Esito();
             try
             {
@@ -574,5 +575,103 @@ namespace VideoSystemWeb.DAL
             return esito;
         }
 
+        public int SalvaListaComunicazioni(string nomeLista, DataTable dt_collaboratori, ref Esito esito)
+        {
+            Anag_Utenti utente = ((Anag_Utenti)HttpContext.Current.Session[SessionManager.UTENTE]);
+
+            using (SqlConnection conn = new SqlConnection(sqlConstr))
+            using (SqlCommand cmd = new SqlCommand("dbo.InsertListaComunicazioni", conn))
+            {
+                cmd.CommandType = CommandType.StoredProcedure;
+
+                // PARAMETRI PER LOG UTENTE
+                SqlParameter idUtente = new SqlParameter("@idUtente", utente.id);
+                idUtente.Direction = ParameterDirection.Input;
+                cmd.Parameters.Add(idUtente);
+
+                SqlParameter nomeUtente = new SqlParameter("@nomeUtente", utente.username);
+                nomeUtente.Direction = ParameterDirection.Input;
+                cmd.Parameters.Add(nomeUtente);
+                // FINE PARAMETRI PER LOG UTENTE
+
+                cmd.Parameters.Add("@nomeLista", SqlDbType.VarChar, 50).Value = nomeLista;
+
+                SqlParameter parametro = cmd.Parameters.Add("@idCollaboratori", SqlDbType.Structured);
+                parametro.TypeName = "dbo.ListaIdCollaboratori";
+                parametro.Value = dt_collaboratori;
+
+                conn.Open();
+                object risultato = cmd.ExecuteScalar();
+
+                return Convert.ToInt32(risultato);
+            }
+        }
+
+        public int DeleteListaComunicazioni(string nomeLista, ref Esito esito)
+        {
+            Anag_Utenti utente = ((Anag_Utenti)HttpContext.Current.Session[SessionManager.UTENTE]);
+
+            using (SqlConnection conn = new SqlConnection(sqlConstr))
+            using (SqlCommand cmd = new SqlCommand("dbo.DeleteListaComunicazioni", conn))
+            {
+                cmd.CommandType = CommandType.StoredProcedure;
+
+                // PARAMETRI PER LOG UTENTE
+                SqlParameter idUtente = new SqlParameter("@idUtente", utente.id);
+                idUtente.Direction = ParameterDirection.Input;
+                cmd.Parameters.Add(idUtente);
+
+                SqlParameter nomeUtente = new SqlParameter("@nomeUtente", utente.username);
+                nomeUtente.Direction = ParameterDirection.Input;
+                cmd.Parameters.Add(nomeUtente);
+                // FINE PARAMETRI PER LOG UTENTE
+
+                cmd.Parameters.Add("@nomeLista", SqlDbType.VarChar, 50).Value = nomeLista;
+
+                conn.Open();
+                object risultato = cmd.ExecuteScalar();
+
+                return Convert.ToInt32(risultato);
+            }
+        }
+
+        public List<ListaComunicazioni> GetListeComunicazioni()
+        {
+            List<ListaComunicazioni> lista = new List<ListaComunicazioni>();
+            try
+            {
+                using (SqlConnection con = new SqlConnection(sqlConstr))
+                {
+                    string query = "SELECT * FROM tab_listeComunicazioni";
+                    using (SqlCommand cmd = new SqlCommand(query))
+                    {
+                        using (SqlDataAdapter sda = new SqlDataAdapter())
+                        {
+                            cmd.Connection = con;
+                            sda.SelectCommand = cmd;
+                            using (DataTable dt = new DataTable())
+                            {
+                                sda.Fill(dt);
+                                if (dt != null && dt.Rows != null && dt.Rows.Count > 0)
+                                {
+                                    foreach (DataRow riga in dt.Rows)
+                                    {
+                                        ListaComunicazioni listaComunicazioni = new ListaComunicazioni();
+                                        listaComunicazioni.Id = riga.Field<int>("id");
+                                        listaComunicazioni.NomeLista = riga.Field<string>("nomeLista");
+                                        lista.Add(listaComunicazioni);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Handle exception or log error
+            }
+            return lista;
+        }
     }
 }

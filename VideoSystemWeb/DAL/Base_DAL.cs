@@ -12,7 +12,14 @@ namespace VideoSystemWeb.DAL
     public class Base_DAL
     {
         // STRINGA DI CONNESSIONE PER CLASSI SQLCLIENT (NON SERVE SPECIFICARE IL PROVIDER)
-        public static string sqlConstr = ConfigurationManager.ConnectionStrings["sqlConstrMSSQL"].ConnectionString;
+        public static string sqlConstr = getConnectionStringDBSelezionato();// ConfigurationManager.ConnectionStrings["sqlConstrMSSQL"].ConnectionString;
+
+        private static string getConnectionStringDBSelezionato()
+        {
+            return ConfigurationManager.ConnectionStrings["sqlConstrMSSQL"].ConnectionString;
+            //return ConfigurationManager.ConnectionStrings["sqlConstrMSSQL_Nuovo"].ConnectionString;
+        }
+
         protected static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
         public static int ExecuteUpdateBySql(string querySql, ref Esito esito)

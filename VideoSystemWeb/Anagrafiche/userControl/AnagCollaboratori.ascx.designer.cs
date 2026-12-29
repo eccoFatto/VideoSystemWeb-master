@@ -114,6 +114,15 @@ namespace VideoSystemWeb.Anagrafiche.userControl
         protected global::System.Web.UI.WebControls.TextBox tbRegione;
 
         /// <summary>
+        /// Controllo ddl_listeComunicazioni.
+        /// </summary>
+        /// <remarks>
+        /// Campo generato automaticamente.
+        /// Per la modifica, spostare la dichiarazione di campo dal file di progettazione al file code-behind.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.DropDownList ddl_listeComunicazioni;
+
+        /// <summary>
         /// Controllo btnRicercaCollaboratori.
         /// </summary>
         /// <remarks>
@@ -231,6 +240,24 @@ namespace VideoSystemWeb.Anagrafiche.userControl
         protected global::System.Web.UI.WebControls.Button btnDisassociaSocietaServer;
 
         /// <summary>
+        /// Controllo btnAggiornaListaComunicazioni.
+        /// </summary>
+        /// <remarks>
+        /// Campo generato automaticamente.
+        /// Per la modifica, spostare la dichiarazione di campo dal file di progettazione al file code-behind.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Button btnAggiornaListaComunicazioni;
+
+        /// <summary>
+        /// Controllo btnAzzeraRicerca.
+        /// </summary>
+        /// <remarks>
+        /// Campo generato automaticamente.
+        /// Per la modifica, spostare la dichiarazione di campo dal file di progettazione al file code-behind.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Button btnAzzeraRicerca;
+
+        /// <summary>
         /// Controllo hf_idColl.
         /// </summary>
         /// <remarks>
@@ -301,6 +328,33 @@ namespace VideoSystemWeb.Anagrafiche.userControl
         /// Per la modifica, spostare la dichiarazione di campo dal file di progettazione al file code-behind.
         /// </remarks>
         protected global::System.Web.UI.WebControls.DropDownList ddlElencoOfferteDisponibili;
+
+        /// <summary>
+        /// Controllo tbNomeListaComunicazioni.
+        /// </summary>
+        /// <remarks>
+        /// Campo generato automaticamente.
+        /// Per la modifica, spostare la dichiarazione di campo dal file di progettazione al file code-behind.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.TextBox tbNomeListaComunicazioni;
+
+        /// <summary>
+        /// Controllo btnSalvaLista.
+        /// </summary>
+        /// <remarks>
+        /// Campo generato automaticamente.
+        /// Per la modifica, spostare la dichiarazione di campo dal file di progettazione al file code-behind.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Button btnSalvaLista;
+
+        /// <summary>
+        /// Controllo btnEliminaLista.
+        /// </summary>
+        /// <remarks>
+        /// Campo generato automaticamente.
+        /// Per la modifica, spostare la dichiarazione di campo dal file di progettazione al file code-behind.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Button btnEliminaLista;
 
         /// <summary>
         /// Controllo btnExportWhatsapp.

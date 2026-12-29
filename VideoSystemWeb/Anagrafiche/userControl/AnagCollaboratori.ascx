@@ -21,7 +21,7 @@
                 locale: 'it',
                 format: 'DD/MM/YYYY'
             });
-        });        
+        });  
     });
 
     // APRO POPUP VISUALIZZAZIONE/MODIFICA COLLABORATORE
@@ -30,7 +30,8 @@
         $("#<%=hf_idColl.ClientID%>").val(row);
         $("#<%=hf_tipoOperazione.ClientID%>").val('MODIFICA');
         $("#<%=btnEditCollaboratore.ClientID%>").click();
-    }
+}
+
     // APRO POPUP DI INSERIMENTO COLLABORATORE
     function inserisciCollaboratore() {
         $('.loader').show();
@@ -39,12 +40,11 @@
         $("#<%=btnInsCollaboratore.ClientID%>").click();
     }
 
-
     function apriElencoWhatsapp() {
         $('.loader').show();
+
         $("#<%=btnApriElencoWhatsapp.ClientID%>").click();
     }
-
 
     // APRO LE TAB DETTAGLIO COLLABORATORE
     function openDettaglioAnagrafica(tipoName) {
@@ -71,33 +71,19 @@
 
     // AZZERO TUTTI I CAMPI RICERCA
     function azzeraCampiRicerca() {
-        $("#<%=tbCF.ClientID%>").val('');
-        $("#<%=tbCitta.ClientID%>").val('');
-        $("#<%=tbCognome.ClientID%>").val('');
-        $("#<%=tbNome.ClientID%>").val('');
-        $("#<%=TbPiva.ClientID%>").val('');
-        $("#<%=TbSocieta.ClientID%>").val('');
-        $("#<%=ddlQualifiche.ClientID%>").val('');
-        $("#<%=tbRegione.ClientID%>").val('');
-
+        $("#<%=btnAzzeraRicerca.ClientID%>").click();
     }
 
     function chiudiPopup() {
         // QUANDO APRO IL POPUP RIPARTE SEMPRE DA ANAGRAFICA E NON DALL'ULTIMA TAB APERTA
         $("#<%=hf_tabChiamata.ClientID%>").val('Anagrafica');
         var pannelloPopup = document.getElementById('<%=pnlContainer.ClientID%>');
-        //alert(pannelloPopup.id);
         pannelloPopup.style.display = "none";
     }
 
     function chiudiPopupWhatsapp() {
-        var pannelloPopup = document.getElementById('<%=pnlWhatsapp.ClientID%>');
-        pannelloPopup.style.display = "none";
+        $("#<%=btnAggiornaListaComunicazioni.ClientID%>").click();
     }
-
-
-
-
 
     // APRO POPUP RICERCA SOCIETA
     function cercaSocieta() {
@@ -162,7 +148,7 @@
             </div>
         </div>
         
-          <div class="w3-row-padding w3-margin-bottom">
+          <div class="w3-row-padding">
             <div class="w3-quarter">
                 <label>Qualifica</label>
                 <asp:DropDownList ID="ddlQualifiche" runat="server" AutoPostBack="True" Width="100%" OnSelectedIndexChanged="ddlQualifiche_SelectedIndexChanged" class="w3-input w3-border">
@@ -181,7 +167,8 @@
                 <label>Regione</label>
                 <asp:TextBox ID="tbRegione" runat="server" class="w3-input w3-border" placeholder=""></asp:TextBox>
             </div>
-        </div>   
+        </div> 
+        
         <div class="w3-row-padding w3-margin-bottom">
             <div class="w3-quarter">
                 &nbsp;
@@ -190,7 +177,9 @@
                 &nbsp;
             </div>
             <div class="w3-quarter">
-                &nbsp;
+                <label>Liste comunicazioni</label>
+                <asp:DropDownList ID="ddl_listeComunicazioni" runat="server" class="w3-input w3-border" OnSelectedIndexChanged="ddl_listeComunicazioni_SelectedIndexChanged" AutoPostBack="True"></asp:DropDownList>
+                
             </div>
             <div class="w3-quarter">
                 <label></label>
@@ -201,13 +190,12 @@
                         </td>
                         <td style="width:25%;">                    
                             <div id="divBtnInserisciCollaboratori" runat="server"> 
-                                <%--<button id="clientBtnInserisciCollaboratori" runat="server" class="w3-btn w3-white w3-border w3-border-red w3-round-large" value="Inserisci" onclick="inserisciCollaboratore();">Inserisci</button>--%>
                                 <div id="BtnInserisciCollaboratori" class="w3-btn w3-white w3-border w3-border-red w3-round-large" onclick="inserisciCollaboratore();">Inserisci</div>
                             </div>
                         </td>
                         <td style="width:25%;">                    
                             <div id="divElencoWhatsapp" runat="server"> 
-                                <div id="BtnElencoWhatsapp" class="w3-btn w3-white w3-border w3-border-red w3-round-large" onclick="apriElencoWhatsapp();">Whatsapp</div>
+                                <div id="BtnElencoWhatsapp" class="w3-btn w3-white w3-border w3-border-blue w3-round-large" onclick="apriElencoWhatsapp();">Whatsapp</div>
                             </div>
                         </td>
                         <td style="width:25%;">
@@ -254,6 +242,9 @@
 <asp:Button runat="server" ID="btnChiudiPopupSocietaServer" Style="display: none" OnClick="btnChiudiPopupSocietaServer_Click" />
 <asp:Button runat="server" ID="btnAssociaSocietaServer" Style="display: none" OnClick="btnAssociaSocietaServer_Click" />
 <asp:Button runat="server" ID="btnDisassociaSocietaServer" Style="display: none" OnClick="btnDisassociaSocietaServer_Click" />
+
+<asp:Button runat="server" ID="btnAggiornaListaComunicazioni" Style="display: none" OnClick="btnAggiornaListaComunicazioni_Click"/>
+<asp:Button runat="server" ID="btnAzzeraRicerca" Style="display: none" OnClick="btnAzzeraRicerca_Click"/>
  
 <asp:HiddenField ID="hf_idColl" runat="server" EnableViewState="true" />
 <asp:HiddenField ID="hf_tipoOperazione" runat="server" EnableViewState="true" />
@@ -274,16 +265,28 @@
                             <div id="btnChiudiPopupWhatsapp" class="w3-button w3-green w3-small w3-round" onclick="chiudiPopupWhatsapp();">Chiudi</div>
                         </div>
                     </div>
-                    <label>Elenco Collaboratori Selezionati</label>
+                    <label style="margin-top:10px;">Elenco Collaboratori Selezionati</label>
                     <div class="round">
                         <asp:ListBox runat="server" CssClass="w3-margin" ID="lbElencoDestinatariWhatsapp" Rows="10" Width="90%"></asp:ListBox>
                     </div>
-                    <label>Elenco Offerte disponibili da associare</label>
+
+                    <label style="margin-top:10px;">Elenco Lavorazioni disponibili da associare</label>
                      <div class="round">
-                        <%--<asp:ListBox runat="server" CssClass="w3-margin" ID="lbElencoOfferteDisponibili" Rows="10" Width="90%"></asp:ListBox>--%>
-                         <asp:DropDownList runat="server" CssClass="w3-margin" ID="ddlElencoOfferteDisponibili" Rows="10" Width="90%"></asp:DropDownList>
-                    </div>                   
+                         <asp:DropDownList runat="server" CssClass="w3-margin w3-input w3-border" ID="ddlElencoOfferteDisponibili" Rows="10" Width="90%"></asp:DropDownList>
+                    </div> 
                     
+                    <label style="margin-top:10px;" > Lista Comunicazioni</label>
+                    <div class="round w3-row">
+                        <div class="w3-half">
+                            <asp:TextBox ID="tbNomeListaComunicazioni"  runat="server" CssClass="w3-margin w3-input w3-border"  placeholder=""></asp:TextBox>
+                        </div>
+                        <div class="w3-quarter w3-margin-left">
+                            <asp:Button ID="btnSalvaLista" runat="server" class="w3-btn w3-green w3-padding-16 w3-margin" Text="Salva Lista" OnClick="btnSalvaLista_Click" />
+                            <asp:Button ID="btnEliminaLista" runat="server" class="w3-btn w3-red w3-padding-16 w3-margin" Text="Elimina Lista" OnClick="btnEliminaLista_Click"  OnClientClick="return confirm('Confermi eliminazione del gruppo corrente?');" />
+                        </div>
+                        <div class="w3-quarter">&nbsp;</div>
+                    </div>
+
                     <asp:Button ID="btnExportWhatsapp" runat="server" class="w3-btn w3-green w3-padding-16 w3-margin-top" Text="Crea File" OnClick="btnExportWhatsapp_Click" />
                     <asp:Button ID="btnResetElenco" runat="server" class="w3-btn w3-red w3-padding-16 w3-margin-top" Text="Azzera Elenco" OnClick="btnResetElenco_Click"  OnClientClick="return confirm('Confermi azzeramento elenco Whatsapp?');" />
                 </div>
@@ -308,6 +311,7 @@
                 </div>
 
                 <div class="w3-container">
+
 <!-- ELENCO TAB DETTAGLI COLLABORATORE -->
                     <div class="w3-bar w3-red w3-round">
                         <div class="w3-bar-item w3-button w3-red" onclick="openDettaglioAnagrafica('Anagrafica')">Anagrafica</div>
@@ -320,6 +324,7 @@
                             <div id="btnChiudiPopup" class="w3-button w3-green w3-small w3-round" onclick="chiudiPopup();">Chiudi</div>
                         </div>
                     </div>
+
 <!-- TAB ANAGRAFICA -->
                     <div id="Anagrafica" class="w3-container w3-border collab"  style="display:block">
                     <table style="width:100%">
@@ -463,6 +468,7 @@
                         <asp:Button ID="btnAnnulla" runat="server" Text="Annulla" class="w3-panel w3-green w3-border w3-round" OnClick="btnAnnulla_Click" Visible="false"/>
                     </div>
                     </div>
+
 <!-- TAB QUALIFICHE -->
                     <div id="Qualifiche" class="w3-container w3-border collab" style="display:none">
                         <label>Qualifiche</label>
@@ -493,6 +499,7 @@
                             </p>
                         </div>
                     </div>
+
 <!-- TAB INDIRIZZI -->
                     <div id="Indirizzi" class="w3-container w3-border collab" style="display:none">
                         <label>Indirizzi</label>
@@ -566,6 +573,7 @@
                             </p>
                         </div>
                     </div>
+
 <!-- TAB TELEFONI -->
                     <div id="Telefoni" class="w3-container w3-border collab" style="display:none">
                         <label>Telefoni</label>
@@ -633,8 +641,8 @@
                                 </p>
                             </p>
                         </div>
-
                     </div>
+
 <!-- TAB EMAIL -->
                     <div id="Email" class="w3-container  w3-border collab" style="display:none">
                         <label>E-Mail</label>
@@ -677,6 +685,7 @@
                             </p>
                         </div>
                     </div>
+
 <!-- TAB DOCUMENTI -->
                     <div id="Documenti" class="w3-container  w3-border collab" style="display:none">
                         <label>Documenti</label>
@@ -747,7 +756,6 @@
                 </div>
             </asp:Panel>
         </asp:Panel>
-
 
 <!-- POPUP RICERCA SOCIETA' -->
             <asp:Panel runat="server" ID="PanelSocieta" Visible="false">

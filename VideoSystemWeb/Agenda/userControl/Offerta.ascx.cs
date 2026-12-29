@@ -51,7 +51,7 @@ namespace VideoSystemWeb.Agenda.userControl
         {
             get
             {
-                if (ViewState[VIEWSTATE_LISTACODICILAVORO] == null || ((List<ArticoliGruppi>)ViewState[VIEWSTATE_LISTACODICILAVORO]).Count == 0)
+                if (ViewState[VIEWSTATE_LISTACODICILAVORO] == null || ((List<string>)ViewState[VIEWSTATE_LISTACODICILAVORO]).Count == 0)
                 {
                     ViewState[VIEWSTATE_LISTACODICILAVORO] = Offerta_BLL.Instance.GetAllCodiciLavoro();
                 }

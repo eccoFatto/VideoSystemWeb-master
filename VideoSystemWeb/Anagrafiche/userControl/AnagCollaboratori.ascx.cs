@@ -1,11 +1,14 @@
 ﻿using AjaxControlToolkit;
+using iText.StyledXmlParser.Jsoup.Nodes;
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
+using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
 using System.Security.Policy;
 using System.Text.RegularExpressions;
 using System.Web;
@@ -14,11 +17,11 @@ using System.Web.UI.WebControls;
 using VideoSystemWeb.BLL;
 using VideoSystemWeb.DAL;
 using VideoSystemWeb.Entity;
+using static System.Windows.Forms.VisualStyles.VisualStyleElement.Rebar;
 namespace VideoSystemWeb.Anagrafiche.userControl
 {
     public partial class AnagCollaboratori : System.Web.UI.UserControl
     {
-
         BasePage basePage = new BasePage();
         public string dettaglioModifica = "";
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
@@ -51,12 +54,40 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                 // CREO LA SESSION DEI COLLABORATORI A CUI INVIARE MESSAGGI WHATSAPP
                 Hashtable htCollaboratoriWhatsapp = new Hashtable();
                 Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP] = htCollaboratoriWhatsapp;
+
+                PopolaCombo();
             }
+
             // SELEZIONO L'ULTIMA TAB SELEZIONATA
             ScriptManager.RegisterStartupScript(Page, typeof(Page), "apriTabGiusta", script: "openDettaglioAnagrafica('" + hf_tabChiamata.Value + "');", addScriptTags: true);
             ScriptManager.RegisterStartupScript(Page, typeof(Page), "chiudiLoader", script: "$('.loader').hide();", addScriptTags: true);
         }
-        
+
+        private void PopolaCombo()
+        {
+            List<ListaComunicazioni> listaComunicazioni = Anag_Collaboratori_BLL.Instance.GetListeComunicazioni();
+            ddl_listeComunicazioni.Items.Clear();
+
+            if (listaComunicazioni == null || listaComunicazioni.Count == 0)
+            {
+                ddl_listeComunicazioni.Items.Add(new ListItem("<nessuna lista presente>", ""));
+                ddl_listeComunicazioni.CssClass = "w3-input w3-border w3-disabled";
+                return;
+            }
+            else
+            {
+                ddl_listeComunicazioni.CssClass = "w3-input w3-border";
+                ddl_listeComunicazioni.Items.Add(new ListItem("<seleziona>", ""));
+                foreach (ListaComunicazioni lista in listaComunicazioni)
+                {
+                    ListItem item = new ListItem();
+                    item.Text = lista.NomeLista;
+                    item.Value = lista.Id.ToString();
+                    ddl_listeComunicazioni.Items.Add(item);
+                }
+            }
+        }
+
         // ABILITO I BOTTONI DI MODIFICA IN BASE ALLA TIPOLOGIA DI UTENTE
         private void AbilitaBottoni(bool utenteAbilitatoInScrittura)
         {
@@ -90,8 +121,8 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                 btnApriDocumenti.Visible = true;
             }
         }
-        
-        // RICERCA COLLABORATORI
+
+        #region RICERCA COLLABORATORI
         protected void btnRicercaCollaboratori_Click(object sender, EventArgs e)
         {
 
@@ -114,70 +145,243 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
         protected void ddlQualifiche_SelectedIndexChanged(object sender, EventArgs e)
         {
-
         }
-        
+
         // AGGIORNO LE RIGHE DEL DATAGRID CON LA FUNZIONE DI APERTURA DETTAGLIO
         protected void gv_collaboratori_RowDataBound(object sender, GridViewRowEventArgs e)
         {
             if (e.Row.RowType == DataControlRowType.DataRow)
             {
                 // PRENDO L'ID DEL COLLABORATORE SELEZIONATO
-
-                CheckBox cbw = (CheckBox) e.Row.Cells[0].Controls[1];
+                CheckBox cbw = (CheckBox)e.Row.Cells[0].Controls[1];
                 string idCollaboratoreSelezionato = e.Row.Cells[1].Text;
 
                 Hashtable htCollaboratoriWhatsapp = (Hashtable)Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP];
 
-                if (htCollaboratoriWhatsapp.ContainsKey(idCollaboratoreSelezionato))
+                DataRowView drv = (DataRowView)e.Row.DataItem;
+
+                // Verifico se la query contiene la colonna id_collaboratore
+                bool presenteInLista = false;
+
+                if (drv.DataView.Table.Columns.Contains("id_collaboratore"))
+                {
+                    presenteInLista = drv["id_collaboratore"] != DBNull.Value;
+                }
+
+                // Gestione selezione CheckBox
+                if (presenteInLista || (htCollaboratoriWhatsapp != null && htCollaboratoriWhatsapp.ContainsKey(idCollaboratoreSelezionato)))
                 {
                     cbw.Checked = true;
+
+                    if (!htCollaboratoriWhatsapp.ContainsKey(idCollaboratoreSelezionato))
+                    {
+                        Esito esito = new Esito();
+                        Anag_Collaboratori coll = Anag_Collaboratori_BLL.Instance.getCollaboratoreById(Convert.ToInt32(idCollaboratoreSelezionato), ref esito);
+                        if (esito.Codice == 0)
+                        {
+                            htCollaboratoriWhatsapp.Add(idCollaboratoreSelezionato, coll.Nome + " " + coll.Cognome + "|" + coll.Telefoni[0].NumeroCompleto);
+                        }
+                        else
+                        {
+                            basePage.ShowError(esito.Descrizione);
+                        }
+                    }
+
                 }
                 else
                 {
                     cbw.Checked = false;
+
+                    htCollaboratoriWhatsapp.Remove(idCollaboratoreSelezionato);
                 }
+
+                
+
                 int conta = 0;
+
                 foreach (TableCell item in e.Row.Cells)
                 {
                     if (conta > 0)
                     {
                         item.Attributes["onclick"] = "mostraCollaboratore('" + idCollaboratoreSelezionato + "');";
                     }
+
                     conta++;
                 }
             }
         }
-        
+
         // GESTIONE PAGINAZIONE GRIGLIA
         protected void gv_collaboratori_PageIndexChanging(object sender, GridViewPageEventArgs e)
         {
             gv_collaboratori.PageIndex = e.NewPageIndex;
-            btnRicercaCollaboratori_Click(null,null);
+            btnRicercaCollaboratori_Click(null, null);
         }
 
-        // APRO POPUP DETTAGLIO COLLABORATORE
-        protected void EditCollaboratore_Click(object sender, EventArgs e)
+        protected void btnAzzeraRicerca_Click(object sender, EventArgs e)
         {
-            NascondiErroriValidazione();
+            tbCF.Text = "";
+            tbCitta.Text = "";
+            tbCognome.Text = "";
+            tbNome.Text = "";
+            TbPiva.Text = "";
+            TbSocieta.Text = "";
+            ddlQualifiche.SelectedValue = "";
+            tbRegione.Text = "";
+            ddl_listeComunicazioni.SelectedValue = "";
+            gv_collaboratori.DataSource = null;
+            gv_collaboratori.DataBind();
+            Hashtable htCollaboratoriWhatsapp = new Hashtable();
+            Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP] = htCollaboratoriWhatsapp;
+            tbTotElementiGriglia.Text = "0";
+        }
 
-            if (!string.IsNullOrEmpty(hf_idColl.Value) || (!string.IsNullOrEmpty((string)ViewState["idColl"]))) {
-                if (!string.IsNullOrEmpty(hf_idColl.Value)) ViewState["idColl"] = hf_idColl.Value;
-                EditCollaboratore();
-                AttivaDisattivaModificaAnagrafica(true);
-                GestisciPulsantiAnagrafica("VISUALIZZAZIONE");
-                ScriptManager.RegisterStartupScript(Page, typeof(Page), "apriTabGiusta", script: "openDettaglioAnagrafica('Anagrafica');", addScriptTags: true);
-                pnlContainer.Visible = true;
+        #endregion
+
+        #region DETTAGLIO COLLABORATORE
+        
+        // CARICA IMMAGINE COLLABORATORE
+        protected void CaricaImmagine(object sender, EventArgs e)
+        {
+            if (!string.IsNullOrEmpty(ViewState["idColl"].ToString()) && !ViewState["idColl"].ToString().Equals("0"))
+            {
+                // SE L'UTENTE E' IN MODIFICA CARICO L'IMMAGINE
+                if (fuImg.HasFile)
+                {
+                    if (".JPEG|.JPG|.BMP|.PNG|.GIF".IndexOf(Path.GetExtension(fuImg.FileName).ToUpper()) >= 0)
+                    {
+                        Esito esito = new Esito();
+                        try
+                        {
+                            string nomefileNew = DateTime.Now.Ticks.ToString() + Path.GetExtension(fuImg.FileName);
+                            string fullPath = Server.MapPath(ConfigurationManager.AppSettings["PATH_IMMAGINI_COLLABORATORI"]) + Path.GetFileName(nomefileNew);
+                            fuImg.SaveAs(fullPath);
+                            imgCollaboratore.ImageUrl = fullPath;
+                            lblImage.Text = nomefileNew;
+
+                            string queryUpdateImg = "UPDATE ANAG_COLLABORATORI SET pathFoto = '" + nomefileNew + "' WHERE ID = " + ViewState["idColl"].ToString();
+
+                            int iRighe = Base_DAL.ExecuteUpdateBySql(queryUpdateImg, ref esito);
+                            EditCollaboratore_Click(null, null);
+                        }
+                        catch (Exception ex)
+                        {
+                            lblImage.Text = ex.Message;
+
+                            if (esito.Codice == Esito.ESITO_OK)
+                            {
+                                esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                                esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                            }
+
+                            basePage.ShowError(ex.Message);
+                        }
+                    }
+                    else
+                    {
+                        lblImage.Text = "Caricare un file di tipo immagine";
+                        basePage.ShowWarning("Caricare un file di tipo immagine");
+                    }
+                }
+                else
+                {
+                    lblImage.Text = "Caricare un'immagine";
+                    basePage.ShowWarning("Caricare un'immagine");
+                }
             }
         }
-        
-        // GESTIONE PULSANTI MODIFICA COLLABORATORE
-        protected void btnModifica_Click(object sender, EventArgs e)
+
+        protected void CaricaDocumento(object sender, EventArgs e)
         {
-            AttivaDisattivaModificaAnagrafica(false);
-            GestisciPulsantiAnagrafica("MODIFICA");
+            if (!string.IsNullOrEmpty(tbIdDocumentoDaModificare.Text.Trim()))
+            {
+                // SE L'UTENTE E' IN MODIFICA CARICO L'IMMAGINE
+                if (fuDoc.HasFile)
+                {
+                    if (".JPEG|.JPG|.BMP|.PDF".IndexOf(Path.GetExtension(fuDoc.FileName).ToUpper()) >= 0)
+                    {
+                        Esito esito = new Esito();
+                        try
+                        {
+                            string nomefileDoc = DateTime.Now.Ticks.ToString() + Path.GetExtension(fuDoc.FileName);
+                            string fullPath = Server.MapPath(ConfigurationManager.AppSettings["PATH_DOCUMENTI_COLLABORATORI"]) + Path.GetFileName(nomefileDoc);
+                            fuDoc.SaveAs(fullPath);
+                            string queryUpdateImg = "UPDATE anag_documenti_collaboratori SET pathDocumento = '" + nomefileDoc + "' WHERE ID = " + tbIdDocumentoDaModificare.Text.Trim();
+
+                            int iRighe = Base_DAL.ExecuteUpdateBySql(queryUpdateImg, ref esito);
+                            lblDoc.Text = "Caricato file " + nomefileDoc;
+
+                            btnCaricaDocumento.Visible = false;
+                            fuDoc.Visible = false;
+
+                            EditCollaboratore_Click(null, null);
+                        }
+                        catch (Exception ex)
+                        {
+                            lblDoc.Text = ex.Message;
+
+                            if (esito.Codice == Esito.ESITO_OK)
+                            {
+                                esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                                esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                            }
+                            basePage.ShowError(ex.Message);
+                        }
+                    }
+                    else
+                    {
+                        lblDoc.Text = "Caricare un file di tipo Documento";
+                        basePage.ShowWarning("Caricare un file di tipo Documento");
+                    }
+                }
+                else
+                {
+                    lblDoc.Text = "Caricare un documento";
+                    basePage.ShowWarning("Caricare un documento");
+                }
+            }
         }
-        
+
+        private void AnnullaModifiche()
+        {
+            NascondiErroriValidazione();
+            AttivaDisattivaModificaAnagrafica(true);
+            EditCollaboratore();
+            GestisciPulsantiAnagrafica("ANNULLAMENTO");
+        }
+
+        private void PulisciCampiDettaglio()
+        {
+            tbMod_CF.Text = "";
+            tbMod_Cognome.Text = "";
+            tbMod_Nome.Text = "";
+            tbMod_Nazione.Text = "";
+            tbMod_ComuneNascita.Text = "";
+            tbMod_ProvinciaNascita.Text = "";
+            tbMod_ComuneRiferimento.Text = "";
+            cmbMod_RegioneRiferimento.Text = "";
+            tbMod_DataNascita.Text = "";
+            tbMod_NomeSocieta.Text = "";
+            tbMod_Iban.Text = "";
+            tbMod_PartitaIva.Text = "";
+            cbMod_Assunto.Checked = false;
+            tbMod_Note.Text = "";
+            lbMod_Qualifiche.Items.Clear();
+            lbMod_Qualifiche.Rows = 1;
+
+            gvMod_Indirizzi.DataSource = null;
+            gvMod_Indirizzi.DataBind();
+
+            gvMod_Email.DataSource = null;
+            gvMod_Email.DataBind();
+
+            gvMod_Telefoni.DataSource = null;
+            gvMod_Telefoni.DataBind();
+
+            gvMod_Documenti.DataSource = null;
+            gvMod_Documenti.DataBind();
+        }
+
         // DETTAGLIO GESTIONE PULSANTI ANAGRAFICA
         private void GestisciPulsantiAnagrafica(string stato)
         {
@@ -231,219 +435,6 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                     btnConfermaInserimento.Visible = false;
                     break;
             }
-
-        }
-
-        protected void btnSalva_Click(object sender, EventArgs e)
-        {
-            // SALVO MODIFICHE COLLABORATORE
-            Esito esito = new Esito();
-            Anag_Collaboratori collaboratore = CreaOggettoSalvataggio(ref esito);
-
-            if (string.IsNullOrEmpty(Path.GetFileName(imgCollaboratore.ImageUrl))) {
-                collaboratore.PathFoto = ConfigurationManager.AppSettings["IMMAGINE_DUMMY_COLLABORATORE"];
-            }
-            else { 
-                collaboratore.PathFoto = Path.GetFileName(imgCollaboratore.ImageUrl);
-            }
-
-            if (esito.Codice != Esito.ESITO_OK)
-            {
-                log.Error(esito.Descrizione);
-                basePage.ShowWarning(esito.Descrizione);
-                AttivaDisattivaModificaAnagrafica(false);
-            }
-            else
-            {
-                NascondiErroriValidazione();
-
-                esito = Anag_Collaboratori_BLL.Instance.AggiornaCollaboratore(collaboratore);
-
-                if (esito.Codice != Esito.ESITO_OK)
-                {
-                    log.Error(esito.Descrizione);
-                    basePage.ShowError(esito.Descrizione);
-                }
-                else
-                {
-                    SessionManager.ListaAnagraficheCollaboratori.Clear();
-                    EditCollaboratore_Click(null, null);
-                }
-            }
-        }
-
-        protected void btnAnnulla_Click(object sender, EventArgs e)
-        {
-            AnnullaModifiche();
-        }
-
-        private void AnnullaModifiche()
-        {
-            NascondiErroriValidazione();
-            AttivaDisattivaModificaAnagrafica(true);
-            EditCollaboratore();
-            GestisciPulsantiAnagrafica("ANNULLAMENTO");
-        }
-        
-        protected void InserisciCollaboratori_Click(object sender, EventArgs e)
-        {
-            NascondiErroriValidazione();
-            PulisciCampiDettaglio();
-
-            ViewState["idColl"] = "";
-            EditCollaboratoreVuoto();
-            AttivaDisattivaModificaAnagrafica(false);
-            GestisciPulsantiAnagrafica("INSERIMENTO");
-
-            // PULISCO I PH DI MODIFICA
-            btnAnnullaIndirizzo_Click(null, null);
-            btnAnnullaTelefono_Click(null, null);
-            btnAnnullaEmail_Click(null, null);
-            phEmail.Visible = false;
-            phTelefoni.Visible = false;
-            phQualifiche.Visible = false;
-            phIndirizzi.Visible = false;
-            phDocumenti.Visible = false;
-
-            pnlContainer.Visible = true;
-            pnlWhatsapp.Visible = false;
-        }
-
-        private void PulisciCampiDettaglio()
-        {
-            tbMod_CF.Text = "";
-            tbMod_Cognome.Text = "";
-            tbMod_Nome.Text = "";
-            tbMod_Nazione.Text = "";
-            tbMod_ComuneNascita.Text = "";
-            tbMod_ProvinciaNascita.Text = "";
-            tbMod_ComuneRiferimento.Text = "";
-            cmbMod_RegioneRiferimento.Text = "";
-            tbMod_DataNascita.Text = "";
-            tbMod_NomeSocieta.Text = "";
-            tbMod_Iban.Text = "";
-            tbMod_PartitaIva.Text = "";
-            cbMod_Assunto.Checked = false;
-            tbMod_Note.Text = "";
-            lbMod_Qualifiche.Items.Clear();
-            lbMod_Qualifiche.Rows = 1;
-
-            gvMod_Indirizzi.DataSource = null;
-            gvMod_Indirizzi.DataBind();
-
-            gvMod_Email.DataSource = null;
-            gvMod_Email.DataBind();
-
-            gvMod_Telefoni.DataSource = null;
-            gvMod_Telefoni.DataBind();
-
-            gvMod_Documenti.DataSource = null;
-            gvMod_Documenti.DataBind();
-        }
-        
-        // CARICA IMMAGINE COLLABORATORE
-        protected void CaricaImmagine(object sender, EventArgs e)
-        {
-            if (!string.IsNullOrEmpty(ViewState["idColl"].ToString()) && !ViewState["idColl"].ToString().Equals("0")) {
-                // SE L'UTENTE E' IN MODIFICA CARICO L'IMMAGINE
-                if (fuImg.HasFile)
-                {
-                    if (".JPEG|.JPG|.BMP|.PNG|.GIF".IndexOf(Path.GetExtension(fuImg.FileName).ToUpper()) >= 0)
-                    {
-                        Esito esito = new Esito();
-                        try
-                        {
-                            string nomefileNew = DateTime.Now.Ticks.ToString() + Path.GetExtension(fuImg.FileName);
-                            string fullPath = Server.MapPath(ConfigurationManager.AppSettings["PATH_IMMAGINI_COLLABORATORI"]) + Path.GetFileName(nomefileNew);
-                            fuImg.SaveAs(fullPath);
-                            imgCollaboratore.ImageUrl = fullPath;
-                            lblImage.Text = nomefileNew;
-
-                            string queryUpdateImg = "UPDATE ANAG_COLLABORATORI SET pathFoto = '" + nomefileNew + "' WHERE ID = " + ViewState["idColl"].ToString();
-                           
-                            int iRighe = Base_DAL.ExecuteUpdateBySql(queryUpdateImg, ref esito);
-                            EditCollaboratore_Click(null, null);
-                        }
-                        catch (Exception ex)
-                        {
-                            lblImage.Text = ex.Message;
-
-                            if (esito.Codice == Esito.ESITO_OK)
-                            {
-                                esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                                esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                            }
-
-                            basePage.ShowError(ex.Message);
-                        }
-                    }
-                    else
-                    {
-                        lblImage.Text = "Caricare un file di tipo immagine";
-                        basePage.ShowWarning("Caricare un file di tipo immagine");
-                    }
-                }
-                else
-                {
-                    lblImage.Text = "Caricare un'immagine";
-                    basePage.ShowWarning("Caricare un'immagine");
-                }
-            }
-        }
-
-        protected void CaricaDocumento(object sender, EventArgs e)
-        {
-            if (!string.IsNullOrEmpty(tbIdDocumentoDaModificare.Text.Trim()))
-            {
-
-                // SE L'UTENTE E' IN MODIFICA CARICO L'IMMAGINE
-                if (fuDoc.HasFile)
-                {
-
-                    if (".JPEG|.JPG|.BMP|.PDF".IndexOf(Path.GetExtension(fuDoc.FileName).ToUpper()) >= 0)
-                    {
-                        Esito esito = new Esito();
-                        try
-                        {
-                            string nomefileDoc = DateTime.Now.Ticks.ToString() + Path.GetExtension(fuDoc.FileName);
-                            string fullPath = Server.MapPath(ConfigurationManager.AppSettings["PATH_DOCUMENTI_COLLABORATORI"]) + Path.GetFileName(nomefileDoc);
-                            fuDoc.SaveAs(fullPath);
-                            string queryUpdateImg = "UPDATE anag_documenti_collaboratori SET pathDocumento = '" + nomefileDoc + "' WHERE ID = " + tbIdDocumentoDaModificare.Text.Trim();
-                           
-                            int iRighe = Base_DAL.ExecuteUpdateBySql(queryUpdateImg, ref esito);
-                            lblDoc.Text = "Caricato file " + nomefileDoc;
-
-                            btnCaricaDocumento.Visible = false;
-                            fuDoc.Visible = false;
-
-                            EditCollaboratore_Click(null, null);
-                        }
-                        catch (Exception ex)
-                        {
-                            lblDoc.Text = ex.Message;
-
-                            if (esito.Codice == Esito.ESITO_OK)
-                            {
-                                esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                                esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                            }
-                            basePage.ShowError(ex.Message);
-                        }
-                    }
-                    else
-                    {
-                        lblDoc.Text = "Caricare un file di tipo Documento";
-                        basePage.ShowWarning("Caricare un file di tipo Documento");
-                    }
-                }
-                else
-                {
-                    lblDoc.Text = "Caricare un documento";
-                    basePage.ShowWarning("Caricare un documento");
-                }
-            }
-
-
         }
 
         private void AttivaDisattivaModificaAnagrafica(bool attivaModifica)
@@ -480,7 +471,7 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
         private void EditCollaboratore()
         {
-            string idCollaboratore = (string) ViewState["idColl"];
+            string idCollaboratore = (string)ViewState["idColl"];
             Esito esito = new Esito();
 
             if (!string.IsNullOrEmpty(idCollaboratore))
@@ -504,7 +495,7 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                     tbMod_DataNascita.Text = collaboratore.DataNascita.ToString("dd/MM/yyyy");
 
                     tbMod_NomeSocieta.Text = collaboratore.NomeSocieta;
-                    tbMod_Iban.Text = collaboratore.Iban !=null? collaboratore.Iban.ToUpper() : "";
+                    tbMod_Iban.Text = collaboratore.Iban != null ? collaboratore.Iban.ToUpper() : "";
                     tbMod_PartitaIva.Text = collaboratore.PartitaIva;
                     cbMod_Assunto.Checked = collaboratore.Assunto;
                     tbMod_Note.Text = collaboratore.Note;
@@ -521,7 +512,8 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                     }
 
                     // QUALIFICHE
-                    if (collaboratore.Qualifiche != null) { 
+                    if (collaboratore.Qualifiche != null)
+                    {
                         foreach (Anag_Qualifiche_Collaboratori qualifica in collaboratore.Qualifiche)
                         {
                             ListItem itemQualifica = new ListItem(qualifica.Qualifica, qualifica.Id.ToString());
@@ -539,7 +531,8 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
                     // INDIRIZZI
                     DataTable dtIndirizzi = new DataTable();
-                    if (collaboratore.Indirizzi != null) {
+                    if (collaboratore.Indirizzi != null)
+                    {
 
                         dtIndirizzi.Columns.Add("id");
                         dtIndirizzi.Columns.Add("Descrizione");
@@ -574,7 +567,8 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
                     // EMAIL
                     DataTable dtEmail = new DataTable();
-                    if (collaboratore.Email != null) {
+                    if (collaboratore.Email != null)
+                    {
                         dtEmail.Columns.Add("id");
                         dtEmail.Columns.Add("Descrizione");
                         dtEmail.Columns.Add("IndirizzoEmail");
@@ -598,7 +592,8 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
                     // TELEFONI
                     DataTable dtTelefoni = new DataTable();
-                    if (collaboratore.Telefoni != null) {
+                    if (collaboratore.Telefoni != null)
+                    {
                         dtTelefoni.Columns.Add("id");
                         dtTelefoni.Columns.Add("Descrizione");
                         dtTelefoni.Columns.Add("Tipo");
@@ -688,18 +683,12 @@ namespace VideoSystemWeb.Anagrafiche.userControl
         {
             Anag_Collaboratori collaboratore = new Anag_Collaboratori();
 
-            if (string.IsNullOrEmpty(ViewState["idColl"].ToString())) {
+            if (string.IsNullOrEmpty(ViewState["idColl"].ToString()))
+            {
                 ViewState["idColl"] = 0;
             }
 
             collaboratore.Id = Convert.ToInt16(ViewState["idColl"].ToString());
-
-            //if (gvMod_Telefoni.Rows.Count == 0)
-            //{
-            //    esito.Codice = Esito.ESITO_KO_ERRORE_VALIDAZIONE;
-            //    esito.Descrizione = "Inserire un contatto telefonico e controllare eventuali campi evidenziati.";
-            //}
-
             collaboratore.Nazione = BasePage.ValidaCampo(tbMod_Nazione, "", false, ref esito);
             collaboratore.Nome = BasePage.ValidaCampo(tbMod_Nome, "", true, ref esito);
             collaboratore.Cognome = BasePage.ValidaCampo(tbMod_Cognome, "", true, ref esito);
@@ -716,7 +705,7 @@ namespace VideoSystemWeb.Anagrafiche.userControl
             collaboratore.PartitaIva = BasePage.ValidaCampo(tbMod_PartitaIva, "", false, ref esito);
             collaboratore.ProvinciaNascita = BasePage.ValidaCampo(tbMod_ProvinciaNascita, "", false, ref esito);
 
-            collaboratore.IdClientiFornitori = string.IsNullOrWhiteSpace(tbMod_IdSocieta.Value)? (int?)null: (int.TryParse(tbMod_IdSocieta.Value, out var val) ? val : (int?)null);
+            collaboratore.IdClientiFornitori = string.IsNullOrWhiteSpace(tbMod_IdSocieta.Value) ? (int?)null : (int.TryParse(tbMod_IdSocieta.Value, out var val) ? val : (int?)null);
 
             return collaboratore;
         }
@@ -729,7 +718,121 @@ namespace VideoSystemWeb.Anagrafiche.userControl
             PulisciCampiDettaglio();
             // IMMAGINE COLLABORATORE
             imgCollaboratore.ImageUrl = ConfigurationManager.AppSettings["PATH_IMMAGINI_COLLABORATORI"] + ConfigurationManager.AppSettings["IMMAGINE_DUMMY_COLLABORATORE"];
-            
+
+        }
+
+        private void NascondiErroriValidazione()
+        {
+            //panelErrore.Style.Add("display", "none");
+
+            tbMod_CF.CssClass = tbMod_CF.CssClass.Replace("erroreValidazione", "");
+            tbMod_Cognome.CssClass = tbMod_Cognome.CssClass.Replace("erroreValidazione", "");
+            tbMod_ComuneNascita.CssClass = tbMod_ComuneNascita.CssClass.Replace("erroreValidazione", "");
+            tbMod_ComuneRiferimento.CssClass = tbMod_ComuneRiferimento.CssClass.Replace("erroreValidazione", "");
+            tbMod_DataNascita.CssClass = tbMod_DataNascita.CssClass.Replace("erroreValidazione", "");
+            tbMod_Nazione.CssClass = tbMod_Nazione.CssClass.Replace("erroreValidazione", "");
+            tbMod_Nome.CssClass = tbMod_Nome.CssClass.Replace("erroreValidazione", "");
+            tbMod_NomeSocieta.CssClass = tbMod_NomeSocieta.CssClass.Replace("erroreValidazione", "");
+            tbMod_Iban.CssClass = tbMod_Iban.CssClass.Replace("erroreValidazione", "");
+            tbMod_Note.CssClass = tbMod_Note.CssClass.Replace("erroreValidazione", "");
+            tbMod_PartitaIva.CssClass = tbMod_PartitaIva.CssClass.Replace("erroreValidazione", "");
+            tbMod_ProvinciaNascita.CssClass = tbMod_ProvinciaNascita.CssClass.Replace("erroreValidazione", "");
+            cmbMod_RegioneRiferimento.CssClass = tbMod_ComuneRiferimento.CssClass.Replace("erroreValidazione", "");
+        }
+
+        #region GESTIONE BOTTONI
+
+        #region GENERALI
+        // APRO POPUP DETTAGLIO COLLABORATORE
+        protected void EditCollaboratore_Click(object sender, EventArgs e)
+        {
+            NascondiErroriValidazione();
+
+            if (!string.IsNullOrEmpty(hf_idColl.Value) || (!string.IsNullOrEmpty((string)ViewState["idColl"])))
+            {
+                if (!string.IsNullOrEmpty(hf_idColl.Value)) ViewState["idColl"] = hf_idColl.Value;
+                EditCollaboratore();
+                AttivaDisattivaModificaAnagrafica(true);
+                GestisciPulsantiAnagrafica("VISUALIZZAZIONE");
+                ScriptManager.RegisterStartupScript(Page, typeof(Page), "apriTabGiusta", script: "openDettaglioAnagrafica('Anagrafica');", addScriptTags: true);
+                pnlContainer.Visible = true;
+            }
+        }
+
+        // GESTIONE PULSANTI MODIFICA COLLABORATORE
+        protected void btnModifica_Click(object sender, EventArgs e)
+        {
+            AttivaDisattivaModificaAnagrafica(false);
+            GestisciPulsantiAnagrafica("MODIFICA");
+        }
+
+        protected void btnSalva_Click(object sender, EventArgs e)
+        {
+            // SALVO MODIFICHE COLLABORATORE
+            Esito esito = new Esito();
+            Anag_Collaboratori collaboratore = CreaOggettoSalvataggio(ref esito);
+
+            if (string.IsNullOrEmpty(Path.GetFileName(imgCollaboratore.ImageUrl)))
+            {
+                collaboratore.PathFoto = ConfigurationManager.AppSettings["IMMAGINE_DUMMY_COLLABORATORE"];
+            }
+            else
+            {
+                collaboratore.PathFoto = Path.GetFileName(imgCollaboratore.ImageUrl);
+            }
+
+            if (esito.Codice != Esito.ESITO_OK)
+            {
+                log.Error(esito.Descrizione);
+                basePage.ShowWarning(esito.Descrizione);
+                AttivaDisattivaModificaAnagrafica(false);
+            }
+            else
+            {
+                NascondiErroriValidazione();
+
+                esito = Anag_Collaboratori_BLL.Instance.AggiornaCollaboratore(collaboratore);
+
+                if (esito.Codice != Esito.ESITO_OK)
+                {
+                    log.Error(esito.Descrizione);
+                    basePage.ShowError(esito.Descrizione);
+                }
+                else
+                {
+                    SessionManager.ListaAnagraficheCollaboratori.Clear();
+                    EditCollaboratore_Click(null, null);
+                }
+            }
+        }
+
+        protected void btnAnnulla_Click(object sender, EventArgs e)
+        {
+            AnnullaModifiche();
+        }
+
+        protected void InserisciCollaboratori_Click(object sender, EventArgs e)
+        {
+            NascondiErroriValidazione();
+            PulisciCampiDettaglio();
+
+            ViewState["idColl"] = "";
+            EditCollaboratoreVuoto();
+            AttivaDisattivaModificaAnagrafica(false);
+            GestisciPulsantiAnagrafica("INSERIMENTO");
+
+            // PULISCO I PH DI MODIFICA
+            btnAnnullaIndirizzo_Click(null, null);
+            btnAnnullaTelefono_Click(null, null);
+            btnAnnullaEmail_Click(null, null);
+            phEmail.Visible = false;
+            phTelefoni.Visible = false;
+            phQualifiche.Visible = false;
+            phIndirizzi.Visible = false;
+            phDocumenti.Visible = false;
+
+            pnlContainer.Visible = true;
+            pnlWhatsapp.Visible = false;
         }
 
         protected void btnElimina_Click(object sender, EventArgs e)
@@ -760,25 +863,6 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                 }
 
             }
-        }
-
-        private void NascondiErroriValidazione()
-        {
-            //panelErrore.Style.Add("display", "none");
-
-            tbMod_CF.CssClass = tbMod_CF.CssClass.Replace("erroreValidazione", "");
-            tbMod_Cognome.CssClass = tbMod_Cognome.CssClass.Replace("erroreValidazione", "");
-            tbMod_ComuneNascita.CssClass = tbMod_ComuneNascita.CssClass.Replace("erroreValidazione", "");
-            tbMod_ComuneRiferimento.CssClass = tbMod_ComuneRiferimento.CssClass.Replace("erroreValidazione", "");
-            tbMod_DataNascita.CssClass = tbMod_DataNascita.CssClass.Replace("erroreValidazione", "");
-            tbMod_Nazione.CssClass = tbMod_Nazione.CssClass.Replace("erroreValidazione", "");
-            tbMod_Nome.CssClass = tbMod_Nome.CssClass.Replace("erroreValidazione", "");
-            tbMod_NomeSocieta.CssClass = tbMod_NomeSocieta.CssClass.Replace("erroreValidazione", "");
-            tbMod_Iban.CssClass = tbMod_Iban.CssClass.Replace("erroreValidazione", "");
-            tbMod_Note.CssClass = tbMod_Note.CssClass.Replace("erroreValidazione", "");
-            tbMod_PartitaIva.CssClass = tbMod_PartitaIva.CssClass.Replace("erroreValidazione", "");
-            tbMod_ProvinciaNascita.CssClass = tbMod_ProvinciaNascita.CssClass.Replace("erroreValidazione", "");
-            cmbMod_RegioneRiferimento.CssClass = tbMod_ComuneRiferimento.CssClass.Replace("erroreValidazione", "");
         }
 
         protected void btnConfermaInserimento_Click(object sender, EventArgs e)
@@ -832,248 +916,9 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                 }
             }
         }
+        #endregion
 
-        protected void btnEliminaQualifica_Click(object sender, EventArgs e)
-        {
-            //ELIMINO LA QUALIFICA SE SELEZIONATA
-            if (lbMod_Qualifiche.SelectedIndex >= 0)
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-                    ListItem item = lbMod_Qualifiche.Items[lbMod_Qualifiche.SelectedIndex];
-                    string value = item.Value;
-                    string qualificaSelezionata = item.Text;
-                    esito = Anag_Qualifiche_Collaboratori_BLL.Instance.EliminaQualificaCollaboratore(Convert.ToInt32(item.Value), ((Anag_Utenti)Session[SessionManager.UTENTE]));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        log.Error(esito.Descrizione);
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        SessionManager.ListaQualificheCollaboratori.Clear();
-                        
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnEliminaQualifica_Click", ex);
-
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
-
-        }
-
-        protected void btnEliminaEmail_Click(object sender, EventArgs e)
-        {
-
-            //ELIMINO L'INDIRIZZO EMAIL SE SELEZIONATO
-            if (!string.IsNullOrEmpty(tbIdEmailDaModificare.Text.Trim()))
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-                    esito = Anag_Email_Collaboratori_BLL.Instance.EliminaEmailCollaboratore(Convert.ToInt32(tbIdEmailDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        //panelErrore.Style.Add("display", "block");
-                        //lbl_MessaggioErrore.Text = esito.descrizione;
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        tbInsEmail.Text = "";
-                        tbInsPrioritaEmail.Text = "";
-                        tbInsTipoEmail.Text = "";
-                        tbIdEmailDaModificare.Text = "";
-
-                        btnModificaEmail.Visible = false;
-                        btnInserisciEmail.Visible = true;
-
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnEliminaDocumento_Click", ex);
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
-
-        }
-
-        protected void btnEliminaIndirizzo_Click(object sender, EventArgs e)
-        {
-            //ELIMINO L'INDIRIZZO SE SELEZIONATO
-            if (!string.IsNullOrEmpty(tbIdIndirizzoDaModificare.Text.Trim()))
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-                    esito = Anag_Indirizzi_Collaboratori_BLL.Instance.EliminaIndirizziCollaboratore(Convert.ToInt32(tbIdIndirizzoDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        tbInsIndirizzoIndirizzo.Text = "";
-                        tbInsPrioritaIndirizzo.Text = "1";
-                        cmbInsTipoIndirizzo.Text = "";
-                        tbInsComuneIndirizzo.Text = "";
-                        tbInsProvinciaIndirizzo.Text = "";
-                        tbInsCapIndirizzo.Text = "";
-                        tbInsCivicoIndirizzo.Text = "";
-                        tbInsDescrizioneIndirizzo.Text = "";
-                        btnModificaIndirizzo.Visible = false;
-                        btnInserisciIndirizzo.Visible = true;
-                        tbIdIndirizzoDaModificare.Text = "";
-
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnEliminaIndirizzo_Click", ex);
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
-
-
-        }
-
-        protected void btnEliminaTelefono_Click(object sender, EventArgs e) {
-            //ELIMINO IL TELEFONO SE SELEZIONATO
-
-            if (!string.IsNullOrEmpty(tbIdTelefonoDaModificare.Text.Trim()))
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-                    esito = Anag_Telefoni_Collaboratori_BLL.Instance.EliminaTelefonoCollaboratore(Convert.ToInt32(tbIdTelefonoDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        //panelErrore.Style.Add("display", "block");
-                        //lbl_MessaggioErrore.Text = esito.descrizione;
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        tbInsPrefIntTelefono.Text = "+39";
-                        tbInsPrefNazTelefono.Text = "";
-                        tbInsNumeroTelefono.Text = "";
-                        cmbInsTipoTelefono.Text = "";
-                        cbInsWhatsappTelefono.Checked = false;
-
-                        btnModificaTelefono.Visible = false;
-                        btnInserisciTelefono.Visible = true;
-
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnEliminaDocumento_Click", ex);
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
-
-
-        }
-
-        protected void btnEliminaDocumento_Click(object sender, EventArgs e)
-        {
-            //ELIMINO IL DOCUMENTO SE SELEZIONATO
-            if (!string.IsNullOrEmpty(tbIdDocumentoDaModificare.Text.Trim()))
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-                    esito = Anag_Documenti_Collaboratori_BLL.Instance.EliminaDocumentoCollaboratore(Convert.ToInt32(tbIdDocumentoDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        tbInsNumeroDocumento.Text = "";
-                        cmbInsTipoDocumento.Text = "";
-                        tbIdDocumentoDaModificare.Text = "";
-
-                        btnModificaDocumento.Visible = false;
-                        btnInserisciDocumento.Visible = true;
-                        btnCaricaDocumento.Visible = false;
-                        fuDoc.Visible = false;
-
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnEliminaDocumento_Click", ex);
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
-        }
-        
+        #region QUALIFICA
         protected void btnConfermaInserimentoQualifica_Click(object sender, EventArgs e)
         {
             //INSERISCO LA QUALIFICA SE SELEZIONATA
@@ -1125,6 +970,67 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
         }
 
+        protected void btnEliminaQualifica_Click(object sender, EventArgs e)
+        {
+            //ELIMINO LA QUALIFICA SE SELEZIONATA
+            if (lbMod_Qualifiche.SelectedIndex >= 0)
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+                    ListItem item = lbMod_Qualifiche.Items[lbMod_Qualifiche.SelectedIndex];
+                    string value = item.Value;
+                    string qualificaSelezionata = item.Text;
+                    esito = Anag_Qualifiche_Collaboratori_BLL.Instance.EliminaQualificaCollaboratore(Convert.ToInt32(item.Value), ((Anag_Utenti)Session[SessionManager.UTENTE]));
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        log.Error(esito.Descrizione);
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        SessionManager.ListaQualificheCollaboratori.Clear();
+
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnEliminaQualifica_Click", ex);
+
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
+
+        }
+
+        protected void btnApriQualifiche_Click(object sender, EventArgs e)
+        {
+            if (phQualifiche.Visible)
+            {
+                phQualifiche.Visible = false;
+            }
+            else
+            {
+                phQualifiche.Visible = true;
+
+            }
+        }
+
+        #endregion
+
+        #region EMAIL
         protected void btnConfermaInserimentoEmail_Click(object sender, EventArgs e)
         {
             //INSERISCO L'E-MAIL
@@ -1175,6 +1081,136 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
         }
 
+        protected void btnConfermaModificaEmail_Click(object sender, EventArgs e)
+        {
+            //MODIFICO L'E-MAIL
+            if (!string.IsNullOrEmpty(tbInsEmail.Text) && basePage.ValidaIndirizzoEmail(tbInsEmail.Text) && !string.IsNullOrEmpty(tbIdEmailDaModificare.Text))
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+
+                    Anag_Email_Collaboratori nuovaEmail = new Anag_Email_Collaboratori
+                    {
+                        Id = Convert.ToInt32(tbIdEmailDaModificare.Text),
+                        Id_collaboratore = Convert.ToInt32(ViewState["idColl"]),
+                        Priorita = Convert.ToInt16(tbInsPrioritaEmail.Text.Trim()),
+                        IndirizzoEmail = tbInsEmail.Text.Trim(),
+                        Attivo = true,
+                        Descrizione = tbInsTipoEmail.Text.Trim()
+                    };
+                    esito = Anag_Email_Collaboratori_BLL.Instance.AggiornaEmailCollaboratore(nuovaEmail, ((Anag_Utenti)Session[SessionManager.UTENTE]));
+
+                    btnModificaEmail.Visible = false;
+                    btnInserisciEmail.Visible = true;
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        tbInsEmail.Text = "";
+                        tbInsPrioritaEmail.Text = "1";
+                        tbInsTipoEmail.Text = "";
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnConfermaMdoficaEmail_Click", ex);
+                    btnModificaEmail.Visible = false;
+                    btnInserisciEmail.Visible = true;
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
+        }
+
+        protected void btnEliminaEmail_Click(object sender, EventArgs e)
+        {
+
+            //ELIMINO L'INDIRIZZO EMAIL SE SELEZIONATO
+            if (!string.IsNullOrEmpty(tbIdEmailDaModificare.Text.Trim()))
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+                    esito = Anag_Email_Collaboratori_BLL.Instance.EliminaEmailCollaboratore(Convert.ToInt32(tbIdEmailDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        //panelErrore.Style.Add("display", "block");
+                        //lbl_MessaggioErrore.Text = esito.descrizione;
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        tbInsEmail.Text = "";
+                        tbInsPrioritaEmail.Text = "";
+                        tbInsTipoEmail.Text = "";
+                        tbIdEmailDaModificare.Text = "";
+
+                        btnModificaEmail.Visible = false;
+                        btnInserisciEmail.Visible = true;
+
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnEliminaDocumento_Click", ex);
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
+
+        }
+
+        protected void btnAnnullaEmail_Click(object sender, EventArgs e)
+        {
+            tbInsEmail.Text = "";
+            tbInsPrioritaEmail.Text = "1";
+            tbInsTipoEmail.Text = "";
+            tbIdEmailDaModificare.Text = "";
+
+            btnModificaEmail.Visible = false;
+            btnInserisciEmail.Visible = true;
+        }
+
+        protected void btnApriEmail_Click(object sender, EventArgs e)
+        {
+            if (phEmail.Visible)
+            {
+                phEmail.Visible = false;
+            }
+            else
+            {
+                phEmail.Visible = true;
+            }
+        }
+
+        #endregion
+
+        #region INDIRIZZO
         protected void btnConfermaInserimentoIndirizzo_Click(object sender, EventArgs e)
         {
             //INSERISCO L'INDIRIZZO
@@ -1235,168 +1271,6 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                 basePage.ShowError("Verificare il corretto inserimento dei campi");
             }
 
-        }
-
-        protected void btnConfermaInserimentoTelefono_Click(object sender, EventArgs e) {
-            //INSERISCO IL TELEFONO
-            if (!string.IsNullOrEmpty(tbInsNumeroTelefono.Text) && !string.IsNullOrEmpty(tbInsPrefNazTelefono.Text))
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-
-                    Anag_Telefoni_Collaboratori nuovoTelefono = new Anag_Telefoni_Collaboratori
-                    {
-                        Id_collaboratore = Convert.ToInt32(ViewState["idColl"]),
-                        Priorita = Convert.ToInt16(tbInsPrioritaIndirizzo.Text.Trim()),
-                        Attivo = true,
-                        Descrizione = tbInsDescrizioneTelefono.Text.Trim(),
-                        Tipo = cmbInsTipoTelefono.Text.Trim(),
-                        Pref_int = tbInsPrefIntTelefono.Text.Trim(),
-                        Pref_naz = tbInsPrefNazTelefono.Text.Trim(),
-                        Numero = tbInsNumeroTelefono.Text.Trim(),
-                        Whatsapp = cbInsWhatsappTelefono.Checked
-                    };
-
-                    int iNuovoTelefono = Anag_Telefoni_Collaboratori_BLL.Instance.CreaTelefonoCollaboratore(nuovoTelefono, ((Anag_Utenti)Session[SessionManager.UTENTE]), ref esito);
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        tbInsPrioritaTelefono.Text = "";
-                        tbInsDescrizioneTelefono.Text = "";
-                        //tbInsTipoIndirizzo.Text = "";
-                        cmbInsTipoIndirizzo.Text = "";
-                        tbInsPrefIntTelefono.Text = "";
-                        tbInsPrefNazTelefono.Text = "";
-                        tbInsNumeroTelefono.Text = "";
-                        cbInsWhatsappTelefono.Checked=false;
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnConfermaInserimentoTelefono_Click", ex);
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
-        }
-
-        protected void btnConfermaInserimentoDocumento_Click(object sender, EventArgs e)
-        {
-            //INSERISCO IL DOCUMENTO
-            if (!string.IsNullOrEmpty(tbInsNumeroDocumento.Text))
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-
-                    Anag_Documenti_Collaboratori nuovoDocumento = new Anag_Documenti_Collaboratori
-                    {
-                        Id_collaboratore = Convert.ToInt32(ViewState["idColl"]),
-                        Attivo = true,
-                        TipoDocumento = cmbInsTipoDocumento.Text.Trim(),
-                        NumeroDocumento = tbInsNumeroDocumento.Text.Trim(),
-                        PathDocumento = ""
-                    };
-
-                    int iNuovoDocumento = Anag_Documenti_Collaboratori_BLL.Instance.CreaDocumentoCollaboratore(nuovoDocumento, ((Anag_Utenti)Session[SessionManager.UTENTE]), ref esito);
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        tbInsNumeroDocumento.Text = "";
-                        cmbInsTipoDocumento.Text = "";
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnConfermaInserimentoDocumento_Click", ex);
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
-        }
-
-        protected void btnConfermaModificaEmail_Click(object sender, EventArgs e)
-        {
-            //MODIFICO L'E-MAIL
-            if (!string.IsNullOrEmpty(tbInsEmail.Text) && basePage.ValidaIndirizzoEmail(tbInsEmail.Text) && !string.IsNullOrEmpty(tbIdEmailDaModificare.Text))
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-
-                    Anag_Email_Collaboratori nuovaEmail = new Anag_Email_Collaboratori
-                    {
-                        Id = Convert.ToInt32(tbIdEmailDaModificare.Text),
-                        Id_collaboratore = Convert.ToInt32(ViewState["idColl"]),
-                        Priorita = Convert.ToInt16(tbInsPrioritaEmail.Text.Trim()),
-                        IndirizzoEmail = tbInsEmail.Text.Trim(),
-                        Attivo = true,
-                        Descrizione = tbInsTipoEmail.Text.Trim()
-                    };
-                    esito = Anag_Email_Collaboratori_BLL.Instance.AggiornaEmailCollaboratore(nuovaEmail, ((Anag_Utenti)Session[SessionManager.UTENTE]));
-
-                    btnModificaEmail.Visible = false;
-                    btnInserisciEmail.Visible = true;
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        tbInsEmail.Text = "";
-                        tbInsPrioritaEmail.Text = "1";
-                        tbInsTipoEmail.Text = "";
-                        EditCollaboratore();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("btnConfermaMdoficaEmail_Click", ex);
-                    btnModificaEmail.Visible = false;
-                    btnInserisciEmail.Visible = true;
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-            else
-            {
-                basePage.ShowError("Verificare il corretto inserimento dei campi");
-            }
         }
 
         protected void btnConfermaModificaIndirizzo_Click(object sender, EventArgs e)
@@ -1469,7 +1343,149 @@ namespace VideoSystemWeb.Anagrafiche.userControl
             }
         }
 
-        protected void btnConfermaModificaTelefono_Click(object sender, EventArgs e) {
+        protected void btnEliminaIndirizzo_Click(object sender, EventArgs e)
+        {
+            //ELIMINO L'INDIRIZZO SE SELEZIONATO
+            if (!string.IsNullOrEmpty(tbIdIndirizzoDaModificare.Text.Trim()))
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+                    esito = Anag_Indirizzi_Collaboratori_BLL.Instance.EliminaIndirizziCollaboratore(Convert.ToInt32(tbIdIndirizzoDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        tbInsIndirizzoIndirizzo.Text = "";
+                        tbInsPrioritaIndirizzo.Text = "1";
+                        cmbInsTipoIndirizzo.Text = "";
+                        tbInsComuneIndirizzo.Text = "";
+                        tbInsProvinciaIndirizzo.Text = "";
+                        tbInsCapIndirizzo.Text = "";
+                        tbInsCivicoIndirizzo.Text = "";
+                        tbInsDescrizioneIndirizzo.Text = "";
+                        btnModificaIndirizzo.Visible = false;
+                        btnInserisciIndirizzo.Visible = true;
+                        tbIdIndirizzoDaModificare.Text = "";
+
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnEliminaIndirizzo_Click", ex);
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
+
+
+        }
+
+        protected void btnAnnullaIndirizzo_Click(object sender, EventArgs e)
+        {
+            tbIdIndirizzoDaModificare.Text = "";
+            tbInsIndirizzoIndirizzo.Text = "";
+            tbInsPrioritaIndirizzo.Text = "1";
+            cmbInsTipoIndirizzo.Text = "";
+            tbInsDescrizioneIndirizzo.Text = "";
+            tbInsComuneIndirizzo.Text = "";
+            tbInsProvinciaIndirizzo.Text = "";
+            tbInsCapIndirizzo.Text = "";
+            tbInsCivicoIndirizzo.Text = "";
+
+            btnModificaIndirizzo.Visible = false;
+            btnInserisciIndirizzo.Visible = true;
+        }
+
+        protected void btnApriIndirizzi_Click(object sender, EventArgs e)
+        {
+            if (phIndirizzi.Visible)
+            {
+                phIndirizzi.Visible = false;
+            }
+            else
+            {
+                phIndirizzi.Visible = true;
+            }
+        }
+
+        #endregion
+
+        #region TELEFONO
+        protected void btnConfermaInserimentoTelefono_Click(object sender, EventArgs e)
+        {
+            //INSERISCO IL TELEFONO
+            if (!string.IsNullOrEmpty(tbInsNumeroTelefono.Text) && !string.IsNullOrEmpty(tbInsPrefNazTelefono.Text))
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+
+                    Anag_Telefoni_Collaboratori nuovoTelefono = new Anag_Telefoni_Collaboratori
+                    {
+                        Id_collaboratore = Convert.ToInt32(ViewState["idColl"]),
+                        Priorita = Convert.ToInt16(tbInsPrioritaIndirizzo.Text.Trim()),
+                        Attivo = true,
+                        Descrizione = tbInsDescrizioneTelefono.Text.Trim(),
+                        Tipo = cmbInsTipoTelefono.Text.Trim(),
+                        Pref_int = tbInsPrefIntTelefono.Text.Trim(),
+                        Pref_naz = tbInsPrefNazTelefono.Text.Trim(),
+                        Numero = tbInsNumeroTelefono.Text.Trim(),
+                        Whatsapp = cbInsWhatsappTelefono.Checked
+                    };
+
+                    int iNuovoTelefono = Anag_Telefoni_Collaboratori_BLL.Instance.CreaTelefonoCollaboratore(nuovoTelefono, ((Anag_Utenti)Session[SessionManager.UTENTE]), ref esito);
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        tbInsPrioritaTelefono.Text = "";
+                        tbInsDescrizioneTelefono.Text = "";
+                        //tbInsTipoIndirizzo.Text = "";
+                        cmbInsTipoIndirizzo.Text = "";
+                        tbInsPrefIntTelefono.Text = "";
+                        tbInsPrefNazTelefono.Text = "";
+                        tbInsNumeroTelefono.Text = "";
+                        cbInsWhatsappTelefono.Checked = false;
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnConfermaInserimentoTelefono_Click", ex);
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
+        }
+
+        protected void btnConfermaModificaTelefono_Click(object sender, EventArgs e)
+        {
             //MODIFICO L'INDIRIZZO
             if (!string.IsNullOrEmpty(tbInsNumeroTelefono.Text) && !string.IsNullOrEmpty(tbInsPrefNazTelefono.Text) && !string.IsNullOrEmpty(tbIdTelefonoDaModificare.Text))
             {
@@ -1534,6 +1550,134 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
         }
 
+        protected void btnEliminaTelefono_Click(object sender, EventArgs e)
+        {
+            //ELIMINO IL TELEFONO SE SELEZIONATO
+
+            if (!string.IsNullOrEmpty(tbIdTelefonoDaModificare.Text.Trim()))
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+                    esito = Anag_Telefoni_Collaboratori_BLL.Instance.EliminaTelefonoCollaboratore(Convert.ToInt32(tbIdTelefonoDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        //panelErrore.Style.Add("display", "block");
+                        //lbl_MessaggioErrore.Text = esito.descrizione;
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        tbInsPrefIntTelefono.Text = "+39";
+                        tbInsPrefNazTelefono.Text = "";
+                        tbInsNumeroTelefono.Text = "";
+                        cmbInsTipoTelefono.Text = "";
+                        cbInsWhatsappTelefono.Checked = false;
+
+                        btnModificaTelefono.Visible = false;
+                        btnInserisciTelefono.Visible = true;
+
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnEliminaDocumento_Click", ex);
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
+
+
+        }
+
+        protected void btnAnnullaTelefono_Click(object sender, EventArgs e)
+        {
+            tbInsPrefIntTelefono.Text = "+39";
+            tbInsPrefNazTelefono.Text = "";
+            tbInsNumeroTelefono.Text = "";
+            cmbInsTipoTelefono.Text = "";
+
+            cbInsWhatsappTelefono.Checked = false;
+
+            btnModificaTelefono.Visible = false;
+            btnInserisciTelefono.Visible = true;
+        }
+
+        protected void btnApriTelefoni_Click(object sender, EventArgs e)
+        {
+            if (phTelefoni.Visible)
+            {
+                phTelefoni.Visible = false;
+            }
+            else
+            {
+                phTelefoni.Visible = true;
+            }
+        }
+
+        #endregion
+
+        #region DOCUMENTO
+        protected void btnConfermaInserimentoDocumento_Click(object sender, EventArgs e)
+        {
+            //INSERISCO IL DOCUMENTO
+            if (!string.IsNullOrEmpty(tbInsNumeroDocumento.Text))
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+
+                    Anag_Documenti_Collaboratori nuovoDocumento = new Anag_Documenti_Collaboratori
+                    {
+                        Id_collaboratore = Convert.ToInt32(ViewState["idColl"]),
+                        Attivo = true,
+                        TipoDocumento = cmbInsTipoDocumento.Text.Trim(),
+                        NumeroDocumento = tbInsNumeroDocumento.Text.Trim(),
+                        PathDocumento = ""
+                    };
+
+                    int iNuovoDocumento = Anag_Documenti_Collaboratori_BLL.Instance.CreaDocumentoCollaboratore(nuovoDocumento, ((Anag_Utenti)Session[SessionManager.UTENTE]), ref esito);
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        tbInsNumeroDocumento.Text = "";
+                        cmbInsTipoDocumento.Text = "";
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnConfermaInserimentoDocumento_Click", ex);
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
+        }
+
         protected void btnConfermaModificaDocumento_Click(object sender, EventArgs e)
         {
             if (!string.IsNullOrEmpty(tbInsNumeroDocumento.Text) && !string.IsNullOrEmpty(tbIdDocumentoDaModificare.Text))
@@ -1591,44 +1735,50 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
         }
 
-        protected void btnAnnullaIndirizzo_Click(object sender, EventArgs e)
+        protected void btnEliminaDocumento_Click(object sender, EventArgs e)
         {
-            tbIdIndirizzoDaModificare.Text = "";
-            tbInsIndirizzoIndirizzo.Text = "";
-            tbInsPrioritaIndirizzo.Text = "1";
-            cmbInsTipoIndirizzo.Text = "";
-            tbInsDescrizioneIndirizzo.Text = "";
-            tbInsComuneIndirizzo.Text = "";
-            tbInsProvinciaIndirizzo.Text = "";
-            tbInsCapIndirizzo.Text = "";
-            tbInsCivicoIndirizzo.Text = "";
+            //ELIMINO IL DOCUMENTO SE SELEZIONATO
+            if (!string.IsNullOrEmpty(tbIdDocumentoDaModificare.Text.Trim()))
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+                    esito = Anag_Documenti_Collaboratori_BLL.Instance.EliminaDocumentoCollaboratore(Convert.ToInt32(tbIdDocumentoDaModificare.Text.Trim()), ((Anag_Utenti)Session[SessionManager.UTENTE]));
 
-            btnModificaIndirizzo.Visible = false;
-            btnInserisciIndirizzo.Visible = true;
-        }
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        tbInsNumeroDocumento.Text = "";
+                        cmbInsTipoDocumento.Text = "";
+                        tbIdDocumentoDaModificare.Text = "";
 
-        protected void btnAnnullaTelefono_Click(object sender, EventArgs e)
-        {
-            tbInsPrefIntTelefono.Text = "+39";
-            tbInsPrefNazTelefono.Text = "";
-            tbInsNumeroTelefono.Text = "";
-            cmbInsTipoTelefono.Text = "";
-            
-            cbInsWhatsappTelefono.Checked = false;
+                        btnModificaDocumento.Visible = false;
+                        btnInserisciDocumento.Visible = true;
+                        btnCaricaDocumento.Visible = false;
+                        fuDoc.Visible = false;
 
-            btnModificaTelefono.Visible = false;
-            btnInserisciTelefono.Visible = true;
-        }
-
-        protected void btnAnnullaEmail_Click(object sender, EventArgs e)
-        {
-            tbInsEmail.Text = "";
-            tbInsPrioritaEmail.Text = "1";
-            tbInsTipoEmail.Text = "";
-            tbIdEmailDaModificare.Text = "";
-
-            btnModificaEmail.Visible = false;
-            btnInserisciEmail.Visible = true;
+                        EditCollaboratore();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("btnEliminaDocumento_Click", ex);
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                basePage.ShowError("Verificare il corretto inserimento dei campi");
+            }
         }
 
         protected void btnAnnullaDocumento_Click(object sender, EventArgs e)
@@ -1643,55 +1793,6 @@ namespace VideoSystemWeb.Anagrafiche.userControl
             lblDoc.Text = "";
         }
 
-        protected void btnApriQualifiche_Click(object sender, EventArgs e)
-        {
-            if (phQualifiche.Visible)
-            {
-                phQualifiche.Visible = false;
-            }
-            else
-            {
-                phQualifiche.Visible = true;
-                
-            }
-        }
-
-        protected void btnApriEmail_Click(object sender, EventArgs e)
-        {
-            if (phEmail.Visible)
-            {
-                phEmail.Visible = false;
-            }
-            else
-            {
-                phEmail.Visible = true;
-            }
-        }
-
-        protected void btnApriIndirizzi_Click(object sender, EventArgs e)
-        {
-            if (phIndirizzi.Visible)
-            {
-                phIndirizzi.Visible = false;
-            }
-            else
-            {
-                phIndirizzi.Visible = true;
-            }
-        }
-
-        protected void btnApriTelefoni_Click(object sender, EventArgs e)
-        {
-            if (phTelefoni.Visible)
-            {
-                phTelefoni.Visible = false;
-            }
-            else
-            {
-                phTelefoni.Visible = true;
-            }
-        }
-
         protected void btnApriDocumenti_Click(object sender, EventArgs e)
         {
             if (phDocumenti.Visible)
@@ -1703,6 +1804,266 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                 phDocumenti.Visible = true;
             }
         }
+
+        #endregion
+
+        #endregion
+
+        #region GRIDVIEW SELEZIONE TELEFONO, EMAIL, INDIRIZZO, DOCUMENTO
+        protected void gvMod_Telefoni_RigaSelezionata(object sender, EventArgs e)
+        {
+            //SCARICO IL TELEFONO SE SELEZIONATO
+            if (gvMod_Telefoni.SelectedIndex >= 0)
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+
+                    string telefonoSelezionato = gvMod_Telefoni.Rows[gvMod_Telefoni.SelectedIndex].Cells[1].Text;
+
+                    Anag_Telefoni_Collaboratori telefono = Anag_Telefoni_Collaboratori_BLL.Instance.getTelefonoById(ref esito, Convert.ToInt32(telefonoSelezionato));
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        btnModificaTelefono.Visible = false;
+                        btnInserisciTelefono.Visible = true;
+                        tbIdTelefonoDaModificare.Text = "";
+
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        btnModificaTelefono.Visible = true;
+                        btnInserisciTelefono.Visible = false;
+                        tbIdTelefonoDaModificare.Text = telefono.Id.ToString();
+
+                        tbInsNumeroTelefono.Text = telefono.Numero;
+                        tbInsPrefIntTelefono.Text = telefono.Pref_int;
+                        tbInsPrefNazTelefono.Text = telefono.Pref_naz;
+                        tbInsPrioritaTelefono.Text = telefono.Priorita.ToString();
+                        tbInsDescrizioneTelefono.Text = telefono.Descrizione;
+                        cbInsWhatsappTelefono.Checked = telefono.Whatsapp;
+                        ListItem trovati = cmbInsTipoTelefono.Items.FindByText(telefono.Tipo);
+                        if (trovati != null)
+                        {
+                            cmbInsTipoTelefono.SelectedValue = trovati.Value;
+                        }
+                        else
+                        {
+                            cmbInsTipoTelefono.Text = "";
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("gvMod_Telefoni_RigaSelezionata", ex);
+                    btnModificaTelefono.Visible = false;
+                    btnInserisciTelefono.Visible = true;
+                    tbIdTelefonoDaModificare.Text = "";
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+        }
+
+        protected void gvMod_Indirizzi_RigaSelezionata(object sender, EventArgs e)
+        {
+            //SCARICO L'INDIRIZZO SE SELEZIONATO
+            if (gvMod_Indirizzi.SelectedIndex >= 0)
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+
+                    string indirizzoSelezionato = gvMod_Indirizzi.Rows[gvMod_Indirizzi.SelectedIndex].Cells[1].Text;
+
+                    Anag_Indirizzi_Collaboratori indirizzo = Anag_Indirizzi_Collaboratori_BLL.Instance.getIndirizzoById(ref esito, Convert.ToInt32(indirizzoSelezionato));
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        btnModificaIndirizzo.Visible = false;
+                        btnInserisciIndirizzo.Visible = true;
+                        tbIdIndirizzoDaModificare.Text = "";
+
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        btnModificaIndirizzo.Visible = true;
+                        btnInserisciIndirizzo.Visible = false;
+                        tbIdIndirizzoDaModificare.Text = indirizzo.Id.ToString();
+
+                        ListItem trovati = cmbInsTipoIndirizzo.Items.FindByText(indirizzo.Tipo);
+                        if (trovati != null)
+                        {
+                            cmbInsTipoIndirizzo.SelectedValue = trovati.Value;
+                        }
+                        else
+                        {
+                            cmbInsTipoIndirizzo.Text = "";
+                        }
+
+                        tbInsIndirizzoIndirizzo.Text = indirizzo.Indirizzo;
+                        tbInsCapIndirizzo.Text = indirizzo.Cap;
+                        tbInsCivicoIndirizzo.Text = indirizzo.NumeroCivico;
+                        tbInsComuneIndirizzo.Text = indirizzo.Comune;
+                        tbInsProvinciaIndirizzo.Text = indirizzo.Provincia;
+                        tbInsPrioritaIndirizzo.Text = indirizzo.Priorita.ToString();
+                        tbInsDescrizioneIndirizzo.Text = indirizzo.Descrizione;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("gvMod_Indirizzi_RigaSelezionata", ex);
+                    btnModificaIndirizzo.Visible = false;
+                    btnInserisciIndirizzo.Visible = true;
+                    tbIdIndirizzoDaModificare.Text = "";
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+        }
+
+        protected void gvMod_Email_RigaSelezionata(object sender, EventArgs e)
+        {
+            //SCARICO LA MAIL SE SELEZIONATA
+            if (gvMod_Email.SelectedIndex >= 0)
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+
+                    string emailSelezionata = gvMod_Email.Rows[gvMod_Email.SelectedIndex].Cells[1].Text;
+
+                    Anag_Email_Collaboratori email = Anag_Email_Collaboratori_BLL.Instance.getEmailById(Convert.ToInt32(emailSelezionata), ref esito);
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        btnModificaEmail.Visible = false;
+                        btnInserisciEmail.Visible = true;
+                        tbIdEmailDaModificare.Text = "";
+
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        btnModificaEmail.Visible = true;
+                        btnInserisciEmail.Visible = false;
+                        tbIdEmailDaModificare.Text = email.Id.ToString();
+
+                        tbInsEmail.Text = email.IndirizzoEmail;
+                        tbInsPrioritaEmail.Text = email.Priorita.ToString();
+                        tbInsTipoEmail.Text = email.Descrizione;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("gvMod_Email_RigaSelezionata", ex);
+                    btnModificaEmail.Visible = false;
+                    btnInserisciEmail.Visible = true;
+                    tbIdEmailDaModificare.Text = "";
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+        }
+
+        protected void gvMod_Documenti_RigaSelezionata(object sender, EventArgs e)
+        {
+            //SCARICO IL REFERENTE SE SELEZIONATO
+            if (gvMod_Documenti.SelectedIndex >= 0)
+            {
+                Esito esito = new Esito();
+                try
+                {
+                    NascondiErroriValidazione();
+
+                    string documentoSelezionato = gvMod_Documenti.Rows[gvMod_Documenti.SelectedIndex].Cells[2].Text;
+
+                    Anag_Documenti_Collaboratori documento = Anag_Documenti_Collaboratori_BLL.Instance.getDocumentoById(ref esito, Convert.ToInt32(documentoSelezionato));
+
+                    if (esito.Codice != Esito.ESITO_OK)
+                    {
+                        btnModificaDocumento.Visible = false;
+                        btnInserisciDocumento.Visible = true;
+                        btnCaricaDocumento.Visible = false;
+                        fuDoc.Visible = false;
+                        tbIdDocumentoDaModificare.Text = "";
+
+                        basePage.ShowError(esito.Descrizione);
+                    }
+                    else
+                    {
+                        btnModificaDocumento.Visible = true;
+                        btnInserisciDocumento.Visible = false;
+                        btnCaricaDocumento.Visible = true;
+                        fuDoc.Visible = true;
+                        tbIdDocumentoDaModificare.Text = documento.Id.ToString();
+                        ListItem trovati = cmbInsTipoDocumento.Items.FindByText(documento.TipoDocumento);
+                        if (trovati != null)
+                        {
+                            cmbInsTipoDocumento.Text = documento.TipoDocumento;
+                        }
+                        else
+                        {
+                            cmbInsTipoDocumento.Text = "";
+                        }
+                        tbInsNumeroDocumento.Text = documento.NumeroDocumento;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error("gvMod_Documenti_RigaSelezionata", ex);
+                    btnModificaDocumento.Visible = false;
+                    btnInserisciDocumento.Visible = true;
+                    btnCaricaDocumento.Visible = false;
+                    fuDoc.Visible = false;
+                    tbIdDocumentoDaModificare.Text = "";
+                    if (esito.Codice == Esito.ESITO_OK)
+                    {
+                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
+                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
+                    }
+                    basePage.ShowError(ex.Message);
+                }
+            }
+        }
+
+        protected void gvMod_Documenti_RowDataBound(object sender, GridViewRowEventArgs e)
+        {
+            if (e.Row.RowType == DataControlRowType.DataRow)
+            {
+                // PRENDO L'ID DEL DOCUMENTO SELEZIONATO
+                string pathDocumento = e.Row.Cells[5].Text.Trim();
+                ImageButton myButton = e.Row.FindControl("btnOpenDoc") as ImageButton;
+                if (!string.IsNullOrEmpty(pathDocumento) && !pathDocumento.Equals("&nbsp;"))
+                {
+                    string pathCompleto = ConfigurationManager.AppSettings["PATH_DOCUMENTI_COLLABORATORI"].Replace("~", "") + pathDocumento + "?t=" + DateTime.Now.Ticks;
+                    //string pathCompleto = "/Images/DOCUMENTI/" + pathDocumento;
+                    myButton.Attributes.Add("onclick", "window.open('" + pathCompleto + "');");
+                }
+                else
+                {
+                    myButton.Attributes.Add("disabled", "true");
+                }
+            }
+        }
+        #endregion
 
         #region GESTIONE SOCIETA'
         protected void btnCercaSocieta_Click(object sender, EventArgs e)
@@ -1768,314 +2129,9 @@ namespace VideoSystemWeb.Anagrafiche.userControl
             btnRicercaSocieta_Click(null, null);
         }
         #endregion
+        #endregion
 
-        protected void gvMod_Telefoni_RigaSelezionata(object sender, EventArgs e)
-        {
-            //SCARICO IL TELEFONO SE SELEZIONATO
-            if (gvMod_Telefoni.SelectedIndex >= 0)
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-
-                    string telefonoSelezionato = gvMod_Telefoni.Rows[gvMod_Telefoni.SelectedIndex].Cells[1].Text;
-                    
-                    Anag_Telefoni_Collaboratori telefono = Anag_Telefoni_Collaboratori_BLL.Instance.getTelefonoById(ref esito,Convert.ToInt32(telefonoSelezionato));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        btnModificaTelefono.Visible = false;
-                        btnInserisciTelefono.Visible = true;
-                        tbIdTelefonoDaModificare.Text = "";
-
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        btnModificaTelefono.Visible = true;
-                        btnInserisciTelefono.Visible = false;
-                        tbIdTelefonoDaModificare.Text = telefono.Id.ToString();
-
-                        tbInsNumeroTelefono.Text = telefono.Numero;
-                        tbInsPrefIntTelefono.Text = telefono.Pref_int;
-                        tbInsPrefNazTelefono.Text = telefono.Pref_naz;
-                        tbInsPrioritaTelefono.Text = telefono.Priorita.ToString();
-                        tbInsDescrizioneTelefono.Text = telefono.Descrizione;
-                        cbInsWhatsappTelefono.Checked = telefono.Whatsapp;
-                        ListItem trovati = cmbInsTipoTelefono.Items.FindByText(telefono.Tipo);
-                        if (trovati != null)
-                        {
-                            cmbInsTipoTelefono.SelectedValue = trovati.Value;
-                        }
-                        else
-                        {
-                            cmbInsTipoTelefono.Text = "";
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("gvMod_Telefoni_RigaSelezionata", ex);
-                    btnModificaTelefono.Visible = false;
-                    btnInserisciTelefono.Visible = true;
-                    tbIdTelefonoDaModificare.Text = "";
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-        }
-
-        protected void gvMod_Indirizzi_RigaSelezionata(object sender, EventArgs e)
-        {
-            //SCARICO L'INDIRIZZO SE SELEZIONATO
-            if (gvMod_Indirizzi.SelectedIndex >= 0)
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-
-                    string indirizzoSelezionato = gvMod_Indirizzi.Rows[gvMod_Indirizzi.SelectedIndex].Cells[1].Text;
-                    
-                    Anag_Indirizzi_Collaboratori indirizzo = Anag_Indirizzi_Collaboratori_BLL.Instance.getIndirizzoById(ref esito, Convert.ToInt32(indirizzoSelezionato));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        btnModificaIndirizzo.Visible = false;
-                        btnInserisciIndirizzo.Visible = true;
-                        tbIdIndirizzoDaModificare.Text = "";
-                        
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        btnModificaIndirizzo.Visible = true;
-                        btnInserisciIndirizzo.Visible = false;
-                        tbIdIndirizzoDaModificare.Text = indirizzo.Id.ToString();
-
-                        ListItem trovati = cmbInsTipoIndirizzo.Items.FindByText(indirizzo.Tipo);
-                        if (trovati != null)
-                        {
-                            cmbInsTipoIndirizzo.SelectedValue = trovati.Value;
-                        }
-                        else
-                        {
-                            cmbInsTipoIndirizzo.Text = "";
-                        }
-
-                        tbInsIndirizzoIndirizzo.Text = indirizzo.Indirizzo;
-                        tbInsCapIndirizzo.Text = indirizzo.Cap;
-                        tbInsCivicoIndirizzo.Text = indirizzo.NumeroCivico;
-                        tbInsComuneIndirizzo.Text = indirizzo.Comune;
-                        tbInsProvinciaIndirizzo.Text = indirizzo.Provincia;
-                        tbInsPrioritaIndirizzo.Text = indirizzo.Priorita.ToString();
-                        tbInsDescrizioneIndirizzo.Text = indirizzo.Descrizione;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("gvMod_Indirizzi_RigaSelezionata", ex);
-                    btnModificaIndirizzo.Visible = false;
-                    btnInserisciIndirizzo.Visible = true;
-                    tbIdIndirizzoDaModificare.Text = "";
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-        }
-
-        protected void gvMod_Email_RigaSelezionata(object sender, EventArgs e)
-        {
-            //SCARICO LA MAIL SE SELEZIONATA
-            if (gvMod_Email.SelectedIndex >= 0)
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-
-                    string emailSelezionata = gvMod_Email.Rows[gvMod_Email.SelectedIndex].Cells[1].Text;
-                    
-                    Anag_Email_Collaboratori email = Anag_Email_Collaboratori_BLL.Instance.getEmailById(Convert.ToInt32(emailSelezionata), ref esito);
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        btnModificaEmail.Visible = false;
-                        btnInserisciEmail.Visible = true;
-                        tbIdEmailDaModificare.Text = "";
-
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        btnModificaEmail.Visible = true;
-                        btnInserisciEmail.Visible = false;
-                        tbIdEmailDaModificare.Text = email.Id.ToString();
-
-                        tbInsEmail.Text = email.IndirizzoEmail;
-                        tbInsPrioritaEmail.Text = email.Priorita.ToString();
-                        tbInsTipoEmail.Text = email.Descrizione;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("gvMod_Email_RigaSelezionata", ex);
-                    btnModificaEmail.Visible = false;
-                    btnInserisciEmail.Visible = true;
-                    tbIdEmailDaModificare.Text = "";
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-
-        }
-
-        protected void gvMod_Documenti_RigaSelezionata(object sender, EventArgs e)
-        {
-            //SCARICO IL REFERENTE SE SELEZIONATO
-            if (gvMod_Documenti.SelectedIndex >= 0)
-            {
-                Esito esito = new Esito();
-                try
-                {
-                    NascondiErroriValidazione();
-
-                    string documentoSelezionato = gvMod_Documenti.Rows[gvMod_Documenti.SelectedIndex].Cells[2].Text;
-                    
-                    Anag_Documenti_Collaboratori documento = Anag_Documenti_Collaboratori_BLL.Instance.getDocumentoById(ref esito, Convert.ToInt32(documentoSelezionato));
-
-                    if (esito.Codice != Esito.ESITO_OK)
-                    {
-                        btnModificaDocumento.Visible = false;
-                        btnInserisciDocumento.Visible = true;
-                        btnCaricaDocumento.Visible = false;
-                        fuDoc.Visible = false;
-                        tbIdDocumentoDaModificare.Text = "";
-
-                        basePage.ShowError(esito.Descrizione);
-                    }
-                    else
-                    {
-                        btnModificaDocumento.Visible = true;
-                        btnInserisciDocumento.Visible = false;
-                        btnCaricaDocumento.Visible = true;
-                        fuDoc.Visible = true;
-                        tbIdDocumentoDaModificare.Text = documento.Id.ToString();
-                        ListItem trovati = cmbInsTipoDocumento.Items.FindByText(documento.TipoDocumento);
-                        if (trovati != null)
-                        {
-                            cmbInsTipoDocumento.Text = documento.TipoDocumento;
-                        }
-                        else
-                        {
-                            cmbInsTipoDocumento.Text = "";
-                        }
-                        tbInsNumeroDocumento.Text = documento.NumeroDocumento;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error("gvMod_Documenti_RigaSelezionata", ex);
-                    btnModificaDocumento.Visible = false;
-                    btnInserisciDocumento.Visible = true;
-                    btnCaricaDocumento.Visible = false;
-                    fuDoc.Visible = false;
-                    tbIdDocumentoDaModificare.Text = "";
-                    if (esito.Codice == Esito.ESITO_OK)
-                    {
-                        esito.Codice = Esito.ESITO_KO_ERRORE_GENERICO;
-                        esito.Descrizione = ex.Message + Environment.NewLine + ex.StackTrace;
-                    }
-                    basePage.ShowError(ex.Message);
-                }
-            }
-
-
-        }
-
-        protected void gvMod_Documenti_RowDataBound(object sender, GridViewRowEventArgs e)
-        {
-            if (e.Row.RowType == DataControlRowType.DataRow)
-            {
-                // PRENDO L'ID DEL DOCUMENTO SELEZIONATO
-                string pathDocumento = e.Row.Cells[5].Text.Trim();
-                ImageButton myButton = e.Row.FindControl("btnOpenDoc") as ImageButton;
-                if (!string.IsNullOrEmpty(pathDocumento) && !pathDocumento.Equals("&nbsp;")) {
-                    string pathCompleto = ConfigurationManager.AppSettings["PATH_DOCUMENTI_COLLABORATORI"].Replace("~", "") + pathDocumento + "?t=" + DateTime.Now.Ticks;
-                    //string pathCompleto = "/Images/DOCUMENTI/" + pathDocumento;
-                    myButton.Attributes.Add("onclick", "window.open('" + pathCompleto + "');");
-                }
-                else
-                {
-                    myButton.Attributes.Add("disabled","true");
-                }
-            }
-        }
-
-        protected void cbwhatsapp_CheckedChanged(object sender, EventArgs e)
-        {
-
-            Hashtable htCollaboratoriWhatsapp = (Hashtable)Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP];
-
-            GridViewRow row = (GridViewRow)(((CheckBox)sender).NamingContainer);
-            string idSelezionato = row.Cells[1].Text;
-
-            CheckBox chkSelect = (CheckBox)sender;
-            if (chkSelect.Checked)
-            {
-                try
-                {
-                    if (!htCollaboratoriWhatsapp.ContainsKey(idSelezionato))
-                    {
-                        Esito esito = new Esito();
-                        Anag_Collaboratori coll = Anag_Collaboratori_BLL.Instance.getCollaboratoreById(Convert.ToInt32(idSelezionato), ref esito);
-                        if (esito.Codice == 0) { 
-                            htCollaboratoriWhatsapp.Add(idSelezionato, coll.Nome + " " + coll.Cognome + "|" + coll.Telefoni[0].NumeroCompleto);
-                            //basePage.ShowError("ho selezionato la checkbox " + idSelezionato + " " + coll.Cognome + " " + coll.Nome);
-                        }
-                        else
-                        {
-                            basePage.ShowError(esito.Descrizione);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-
-                    basePage.ShowError(ex.Message);
-                }
-
-            }
-            else
-            {
-                try
-                {
-                    htCollaboratoriWhatsapp.Remove(idSelezionato);
-                    //basePage.ShowError("ho annullato la selezione della checkbox " + idSelezionato);
-                }
-                catch (Exception ex)
-                {
-
-                    basePage.ShowError(ex.Message);
-                }
-
-            }
-
-        }
-
+        #region LISTE COMUNICAZIONI WHATSAPP
         protected void btnApriElencoWhatsapp_Click(object sender, EventArgs e)
         {
             Hashtable htCollaboratoriWhatsapp = (Hashtable)Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP];
@@ -2090,29 +2146,113 @@ namespace VideoSystemWeb.Anagrafiche.userControl
 
             //RIEMPIO LISTA OFFERTE DISPONIBILI DA ASSOCIARE
             ddlElencoOfferteDisponibili.Items.Clear();
-
-            ListItem liOfferte = new ListItem("---selezionare un'offerta---", "");
-            ddlElencoOfferteDisponibili.Items.Add(liOfferte);
-            string ricercaOfferte = "select da.* from tab_dati_agenda da " +
-            "left join tipo_Stato ts " +
-            "on da.id_stato = ts.id " +
-            "where ts.descrizione = 'Offerta' " +
-            "and da.data_inizio_impegno >= GETDATE() " +
-            "order by da.data_inizio_impegno";
+            ddlElencoOfferteDisponibili.Items.Add(new ListItem("<seleziona>", ""));
             Esito esito = new Esito();
-            DataTable dtRet = Base_DAL.GetDatiBySql(ricercaOfferte, ref esito);
+            DataTable dtRet = Lavorazione_BLL.Instance.GetAllLavorazioniDisponibili(ref esito);
+
             if (esito.Codice == 0 && dtRet != null && dtRet.Rows != null && dtRet.Rows.Count > 0)
             {
-                foreach (DataRow offerta in dtRet.Rows)
+                foreach (DataRow lavorazione in dtRet.Rows)
                 {
-                    //liOfferte = new ListItem(offerta["codice_lavoro"].ToString() + "|" + offerta["produzione"].ToString() + "|" + offerta["lavorazione"].ToString() + "|" + offerta["indirizzo"].ToString() + "|" + Convert.ToDateTime(offerta["data_inizio_lavorazione"].ToString()).ToShortDateString(), offerta["id"].ToString());
-                    liOfferte = new ListItem(offerta["produzione"].ToString() + "|" + offerta["lavorazione"].ToString() + "|" + offerta["indirizzo"].ToString() + "|" + Convert.ToDateTime(offerta["data_inizio_lavorazione"].ToString()).ToShortDateString() + "|" + Convert.ToDateTime(offerta["data_fine_lavorazione"].ToString()).ToShortDateString(), offerta["id"].ToString());
+                    string testoLavorazione = lavorazione["codice_lavoro"] + " (" + lavorazione["lavorazione"] + " - " + Convert.ToDateTime(lavorazione["data_inizio_lavorazione"]).ToString("dd/MM/yyyy") + "-" + Convert.ToDateTime(lavorazione["data_fine_lavorazione"]).ToString("dd/MM/yyyy") + ")";
+                    string valoreLavorazione = lavorazione["produzione"] + "|" + lavorazione["lavorazione"] + "|" + lavorazione["indirizzo"] + "|" + Convert.ToDateTime(lavorazione["data_inizio_lavorazione"].ToString()).ToShortDateString() + "|" + Convert.ToDateTime(lavorazione["data_fine_lavorazione"].ToString()).ToShortDateString();
+                    ListItem liOfferte = new ListItem(testoLavorazione, valoreLavorazione);
                     ddlElencoOfferteDisponibili.Items.Add(liOfferte);
                 }
             }
 
+            if (ddl_listeComunicazioni.SelectedValue == "")
+            {
+                tbNomeListaComunicazioni.Text = "";
+                tbNomeListaComunicazioni.Enabled = true;
+                btnSalvaLista.Enabled = true;
+                btnEliminaLista.CssClass = "w3-btn w3-red w3-padding-16 w3-margin w3-disabled";
+            }
+            else
+            {
+                tbNomeListaComunicazioni.Text = ddl_listeComunicazioni.SelectedItem.Text;
+                tbNomeListaComunicazioni.Enabled = false;
+                btnSalvaLista.Enabled = true;
+                btnEliminaLista.CssClass = "w3-btn w3-red w3-padding-16 w3-margin";
+            }
+
             pnlWhatsapp.Visible = true;
             pnlContainer.Visible = false;
+        }
+
+        protected void btnSalvaLista_Click(object sender, EventArgs e)
+        {
+            if (tbNomeListaComunicazioni.Text=="")
+            {
+                basePage.ShowWarning("Inserire un nome per la lista collaboratori");
+            }
+            else
+            {
+                Hashtable htCollaboratoriWhatsapp = (Hashtable)Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP];
+                Esito esito = new Esito();
+                esito = Anag_Collaboratori_BLL.Instance.SalvaListaComunicazioni(tbNomeListaComunicazioni.Text, htCollaboratoriWhatsapp);
+                if (esito.Codice != 0)
+                {
+                    basePage.ShowError(esito.Descrizione);
+                }
+                else
+                {
+                    basePage.ShowSuccess("Lista salvata correttamente");
+                    btnEliminaLista.CssClass = "w3-btn w3-red w3-padding-16 w3-margin";
+                    tbNomeListaComunicazioni.Enabled = false;              
+                }
+            }
+        }
+
+        protected void btnEliminaLista_Click(object sender, EventArgs e)
+        {
+            if (tbNomeListaComunicazioni.Text == "")
+            {
+                basePage.ShowWarning("Inserire un nome per la lista collaboratori");
+            }
+            else
+            {
+                Esito esito = new Esito();
+                esito = Anag_Collaboratori_BLL.Instance.DeleteListaComunicazioni(tbNomeListaComunicazioni.Text);
+                if (esito.Codice != 0)
+                {
+                    basePage.ShowError(esito.Descrizione);
+                }
+                else
+                {
+                    basePage.ShowSuccess("Lista eliminata correttamente");
+                    tbNomeListaComunicazioni.Text = "";
+                    tbNomeListaComunicazioni.Enabled = true;
+                    btnEliminaLista.CssClass = "w3-btn w3-red w3-padding-16 w3-margin w3-disabled";
+                }
+            }
+        }
+        
+        protected void ddl_listeComunicazioni_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            Hashtable htCollaboratoriWhatsapp = new Hashtable();
+            Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP] = htCollaboratoriWhatsapp;
+
+            if (ddl_listeComunicazioni.SelectedValue == "")
+            {
+                gv_collaboratori.DataSource = null;
+                gv_collaboratori.DataBind();
+                tbTotElementiGriglia.Text = "0";
+            }
+            else
+            {
+                Esito esito = new Esito();
+                DataTable dtCollaboratori = Anag_Collaboratori_BLL.Instance.GetCollaboratoriInListaCollaboratori(ddl_listeComunicazioni.SelectedValue, ref esito);
+                gv_collaboratori.DataSource = dtCollaboratori;
+                gv_collaboratori.DataBind();
+                tbTotElementiGriglia.Text = dtCollaboratori.Rows.Count.ToString("###,##0");
+            }
+        }
+
+        protected void btnAggiornaListaComunicazioni_Click(object sender, EventArgs e)
+        {
+            PopolaCombo();
+            pnlWhatsapp.Visible = false;
         }
 
         protected void btnExportWhatsapp_Click(object sender, EventArgs e)
@@ -2124,11 +2264,12 @@ namespace VideoSystemWeb.Anagrafiche.userControl
             using (System.IO.StreamWriter file = new System.IO.StreamWriter(mapPathWhatsapp))
             {
                 string riga = "";
-                
 
-                if (ddlElencoOfferteDisponibili.SelectedItem.Value == "") {
+
+                if (ddlElencoOfferteDisponibili.SelectedItem.Value == "")
+                {
                     // FILE SENZA DATI OFFERTA
-                    
+
                     // INSERISCO RIGA INTESTAZIONE
                     riga = "NAME;NUMBER";
                     file.WriteLine(riga);
@@ -2151,8 +2292,9 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                 }
                 else
                 {
-                    string[] arDatiOfferta = ddlElencoOfferteDisponibili.SelectedItem.Text.Split('|');
-                    if (arDatiOfferta.Length>0)
+                    //string[] arDatiOfferta = ddlElencoOfferteDisponibili.SelectedItem.Text.Split('|');
+                    string[] arDatiOfferta = ddlElencoOfferteDisponibili.SelectedItem.Value.Split('|');
+                    if (arDatiOfferta.Length > 0)
                     {
                         // liOfferte = new ListItem(offerta["codice_lavoro"].ToString() + "|" + offerta["produzione"].ToString() + "|" + offerta["lavorazione"].ToString() + "|" + offerta["indirizzo"].ToString() + "|" + offerta["data_inizio_lavorazione"].ToString(), offerta["id"].ToString());
                         riga = "NAME;NUMBER;VARIABLE_1;VARIABLE_2;VARIABLE_3;VARIABLE_4;VARIABLE_5";
@@ -2175,7 +2317,7 @@ namespace VideoSystemWeb.Anagrafiche.userControl
                             {
                                 dataA = arDatiOfferta[4].Replace("|", "");
                             }
-                            riga = nome + ";" + numero + ";" + arDatiOfferta[0].Replace("|","") + ";" + arDatiOfferta[1].Replace("|", "") + ";" + arDatiOfferta[2].Replace("|", "") + ";" + dataDa + ";" + dataA;
+                            riga = nome + ";" + numero + ";" + arDatiOfferta[0].Replace("|", "") + ";" + arDatiOfferta[1].Replace("|", "") + ";" + arDatiOfferta[2].Replace("|", "") + ";" + dataDa + ";" + dataA;
                             file.WriteLine(riga);
                         }
                     }
@@ -2200,5 +2342,52 @@ namespace VideoSystemWeb.Anagrafiche.userControl
             btnRicercaCollaboratori_Click(null, null);
             pnlWhatsapp.Visible = false;
         }
+
+        protected void cbwhatsapp_CheckedChanged(object sender, EventArgs e)
+        {
+            Hashtable htCollaboratoriWhatsapp = (Hashtable)Session[SessionManager.LISTA_COLLABORATORI_PER_INVIO_WHATSAPP];
+
+            GridViewRow row = (GridViewRow)(((CheckBox)sender).NamingContainer);
+            string idSelezionato = row.Cells[1].Text;
+
+            CheckBox chkSelect = (CheckBox)sender;
+            if (chkSelect.Checked)
+            {
+                try
+                {
+                    if (!htCollaboratoriWhatsapp.ContainsKey(idSelezionato))
+                    {
+                        Esito esito = new Esito();
+                        Anag_Collaboratori coll = Anag_Collaboratori_BLL.Instance.getCollaboratoreById(Convert.ToInt32(idSelezionato), ref esito);
+                        if (esito.Codice == 0)
+                        {
+                            htCollaboratoriWhatsapp.Add(idSelezionato, coll.Nome + " " + coll.Cognome + "|" + coll.Telefoni[0].NumeroCompleto);
+                        }
+                        else
+                        {
+                            basePage.ShowError(esito.Descrizione);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+
+                    basePage.ShowError(ex.Message);
+                }
+            }
+            else
+            {
+                try
+                {
+                    htCollaboratoriWhatsapp.Remove(idSelezionato);
+                }
+                catch (Exception ex)
+                {
+
+                    basePage.ShowError(ex.Message);
+                }
+            }
+        }
+        #endregion
     }
 }
